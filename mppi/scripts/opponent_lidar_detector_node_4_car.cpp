@@ -27,6 +27,55 @@
 #include "visualization_msgs/msg/marker.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 
+
+/*
+
+
+TODOs
+- The predictor never resets when a slot changes cars. If slot 0's car is lost and a different car takes slot 0, the slot-0 Kalman filter jumps to the new position and keeps the old car's speed estimate for a while. This is because initialized is never cleared.
+- use more realistic velocity estimate
+-? use frenet frame more where useful (why is it useful?)
+-? box-fitting for more accurate center position? & have them turn about their rear axle?
+
+Summary: 
+2. convert lidar scan --> cartesian coords (in lidar frame) --> car frame (rear axle) --> map frame
+3. points inside wall are removed (walls expanded by 0.18 m)
+4. Cluster points: points that are within 0.24 m of each other are together.
+5. filter clusters: keep only the clusters that: have 5-80 points, within 0.85 m of raceline, longest dimension is between 0.08m and 0.78m)
+6. center correction (moves cluster to estimated center of car (from the detected side of the car)
+7. clusters are scored: lower is better score = 1.0·(distance to raceline) + 0.2·(range from our car)
+8. Track matching
+    - DEMO at: https://claude.ai/artifact/RsAXUd2Z3HuiLBnAdQfrkQ
+    - Dedup: Any cluster within 0.6m of a lower (better) scoring cluster is dropped (avoids 1 car split into 2 clusters)
+            - a track unseen for more than 0.8 s is cleared
+    - age the tracks: a track that didnt get a match last round loses a hit
+    - Predict each track's expected position: its last center + (vx, vy) * dt
+    - gate: candidate can only match a track if its within 0.75m of prediction
+    - Assign: all pairs (track, candidate) passing the gate are sorted by distance & shortest distance is taken first. Each track and candidate can only be used once
+            - This is a greedy, non-optimal method, & can be a problem when oppponent cars are next to each other (works when cars are far apart). (potential TODO)
+    - Update matched tracks
+            - velocity = 0.5 * old + 0.5 * (Δposition / dt)
+            - v capped at 12 m/s
+            - track position jumps to new detection (no position filtering)
+            - hits + 1
+    - new tracks established (if available & valid cluster candidates): unmatched candidates, best score first, each take the first free slot (active == false) with hits = 1. If all 3 slots are active, the candidate is ignored.
+
+9. Publish: each opponent's position (x, y), velocity (v_s), & heading (in map cartesian frame)
+    - slot i publishes on /opponents/detection_odom_i only if it was matched this scan and has hits ≥ 4
+    - Each confirmed slot publishes on every processed scan
+    
+    - Hits are a net count (+1 when seen, −1 when missed), so something that flickers every other scan never confirms
+    - A wall that shows up consistently (like the corner ghosts from earlier) still passes this check.
+    - The speed in the message is the track velocity projected onto the raceline heading.
+    - heading is from closes point on our raceline's heading
+
+
+
+
+*/
+
+
+
 namespace
 {
 

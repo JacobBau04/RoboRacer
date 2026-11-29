@@ -26,6 +26,30 @@ from rclpy.executors import MultiThreadedExecutor
 
 EPS = 1e-9
 
+'''
+
+TODO s:
+- Make a more accurate opponent dynamics model (espoecially the exponential convergece on d). Predict and use opponent current yaw for this? predict simplified MPC or at least something that obeys dyanmics and approxemates MPC?
+- scale process noise by time
+-? cleanup: condense 3 classes into 1, with 3 instances of that one class
+
+
+
+for each confirmed opponent (slot) (each in their own class)
+1. opponent position conversion to frenet frame: The opponent lidar detector node is position estimate is projected onto the raceline for s
+2. kalman filter on (s, v). when new lidar scan comes in, position snapped to that. (maybe TODO: implement low sensor noise for lidar instead of snapping behavior?). change in position / dt used as a velocity "sensor"
+    - opponent speed opp_detector's "sensor reading" along raceline v
+            - only if it's between −0.25 and 12 m/s. It's then clamped to ≥ 0 and limited to a change of 8 m/s² × dt from the last reading
+    - constant v model
+    - v also updated from position innovations + Cov between s and v
+3. raceline offset d is updated with moving average (weight 0.35 on new value)
+4. prediction: move car along s at constant KF predicted v, 0.1s per step (20 steps). d is shrunken by first order dyn sys approxemation w/ time constant 0.3s.
+5. No detection for 1.5s: publishes one empty path, making controller drop opponent.
+
+
+
+
+'''
 
 def clamp(value, low, high):
     return max(low, min(value, high))

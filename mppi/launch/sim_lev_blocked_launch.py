@@ -27,7 +27,11 @@ def generate_launch_description():
         package='mppi',
         executable='opponent_lidar_detector_node_4_car',
         name='opponent_lidar_detector',
-        output='screen'
+        output='screen',
+        # max_cluster_points 600 (default 80): a car closer than ~1 m fills more than 80 LiDAR beams
+        # (~70 at 1 m, ~350 at 0.2 m) and was rejected as too big, so the detector went blind up close.
+        # The 0.78 m max_cluster_extent still rejects long wall pieces.
+        parameters=[{'laser_x_offset': 0.275, 'max_cluster_points': 600}],
     )
 
     opponent_predictor = Node(

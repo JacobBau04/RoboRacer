@@ -10,7 +10,7 @@ import rclpy
 from ackermann_msgs.msg import AckermannDriveStamped
 from rclpy.node import Node
 from rclpy.executors import ExternalShutdownException
-from mppi_utils import calc_interpolated_ref_trajectory
+from mppi_utils import calc_interpolated_ref_trajectory, calc_reachable_ref_trajectory
 from sensor_msgs.msg import LaserScan
 from nav_msgs.msg import Odometry
 from nav_msgs.msg import Path
@@ -18,8 +18,9 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped
 from infer_env import InferEnv, load_wall_distance_field
-from rclpy.qos import qos_profile_sensor_data
-from std_msgs.msg import Float32MultiArray
+from rclpy.qos import qos_profile_sensor_data, QoSProfile, DurabilityPolicy
+from std_msgs.msg import Float32MultiArray, String
+import json
 from visualization_msgs.msg import Marker, MarkerArray
 from geometry_msgs.msg import Point
 import time
@@ -31,6 +32,65 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
+
+'''
+
+TODO s:
+- change raceline progress penality to frenet frame & use current speed (w/ max accel) as starting point for reference trajectory so ref trajectory is possible), track_deviation_penalty
+- reduce steering noise (fewer trajectories pinned at extremes)
+-? more efficient MPPI sampling: place a constaint on "car cant go outside of walls"
+-? run MPC on final MPPI trajectory (with convex "stay inside circle" constraint from this paper: MPPI-IPDDP: A Hybrid Method of Collision-Free Smooth Trajectory Generation for Autonomous Robots)
+
+
+Every ego_racecar/odom message:
+1. Recieve ego state: x, y, yaw, v
+    - & opponent(s) trajectory: (s, d, v_s, yaw)
+2, Use raceline as reference (21 points)
+    - walk forward is using raceline speed (not ego estimated v_s)
+3. Opponent handling:
+    - if valid estimate of opponent state, use
+    - else park opponent(s) at (1000, 1000)
+4. mppi_step
+    - sample n input sequences (with noise, warm started / centered on last step's solution)
+    - roll forward all trajectories
+    - compute the cost at each of the 20 steps;
+    - compute the cost-to-go;
+    - per step, scale the costs to 0-1 and softmax with λ = 0.05;
+    - take the weighted average as the new plan.
+    - COSTS
+        - straight-line (x,y) dist to ref point
+        - v error
+        - opponent bubble cost: sum of bubble cost from all 3 opponents (once within a threshold circle, cost = max(0, 0.46 − dist)² × 450
+            - dist is center to center
+        - Heading error: (raceline yaw - ego yaw)², angle-wrapped, x 0.2.
+        - Smoothness: (Δsteer)² x 0.1 and (Δaccel)² x 0.1 between consecutive steps.
+        - wall bubble: max(0, 0.36 - wall distance)² x 600
+        - Progress term? (CURRENTLY ZERO)
+5. publish /drive
+    - steering angle & commanded speed
+
+
+
+a. understand the changes made
+b1. update comments for HL summary of each file
+b2. check my comment for correctness
+c. test, understand, & improve: solo car
+d. test, understand, & improve: 1 opponent car
+
+
+
+a. understand change
+b. look at data from change
+c. test change in sim
+d. make change?
+
+
+'''
+
+
+
+
+# TODO: convert to frenet frame maybe?
 
 class WallEnv(InferEnv):
     def __init__(self, map_yaml):
@@ -60,9 +120,14 @@ class MPPIConfig:
     MIN_STEER: float = -0.38  # minimum steering angle [rad] (car: was -0.4189; the MPC raced with 0.38)
     MAX_STEER: float = 0.38  # maximum steering angle [rad] (car: was 0.4189)
     MIN_ACCEL: float = -3.0  # minimum acceleration [m/ss]
-    MAX_ACCEL: float = 3.0  # maximum acceleration [m/ss]
+    MAX_ACCEL: float = 3.0  # maximum acceleration [m/ss] 
     MIN_SPEED: float = 0.0  # minimum speed [m/s]
     MAX_SPEED: float = 2.5  # maximum speed [m/s] (car first run: was 2.5; levine_race asks 2.1-2.3)
+    # Reference speed along the raceline. 'reachable': starts at the car's measured speed, changes by at
+    # most MAX_ACCEL / MIN_ACCEL, capped at MAX_SPEED (calc_reachable_ref_trajectory). 'time': the
+    # waypoints' own speed (the original; 4.1-7.6 m/s on lev_blocked, so following a car looked expensive
+    # and MPPI squeezed past into the wall). Car: needs a real measured speed, see SIM_TO_REAL_NOTES.md.
+    REF_MODE: str = 'reachable'
 
 
     
@@ -483,6 +548,43 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, w
 
     return update, all_trajectories, cost_to_go[:, 0], sampled_controls
 
+
+# ---- debug output (publish_debug:=true; read by tools/run_recorder.py) --------------------
+# The numbers in each /mppi/stats message, in this order. The recorder reads the names from
+# /mppi/config, so adding a field at the end keeps old recordings readable.
+STATS_FIELDS = (
+    'callback_ms',      # odom message in -> /drive published
+    'mppi_ms',          # mppi_step alone (sample, roll out, score, weight)
+    'period_ms',        # time since the previous callback = the real control period
+    'x', 'y', 'yaw', 'v',          # state the plan started from (after pose_offset / delay_comp)
+    'speed_cmd', 'steer_cmd',      # what was sent on /drive
+    'v_ref0',                      # reference speed at the nearest raceline point
+    # cost of the plan MPPI chose (self.U rolled out), each term summed over the horizon
+    'cost_track', 'cost_heading', 'cost_velocity', 'cost_wall', 'cost_opponent',
+    'cost_accel', 'cost_steer', 'cost_progress', 'cost_total',
+    'steer_lock_pct',   # % of sampled steering inputs clipped to +-MAX_STEER
+    'ess',              # effective sample size at step 0: 1 / sum(w^2), out of T samples
+    'plan_min_wall_m',  # closest the chosen plan gets to a wall
+    'plan_min_opp0_m', 'plan_min_opp1_m', 'plan_min_opp2_m',  # ... to each opponent prediction
+    'opp0_active', 'opp1_active', 'opp2_active',              # 1 = MPPI used that prediction
+    'stats_ms_prev',    # what the previous publish_stats call cost (the debug overhead)
+)
+
+
+def strong(a):
+    """A plain float32 JAX array. jnp.full(shape, 1000.0) (the parked opponent) is "weakly
+    typed" and a predicted path is not; jit compiles a function again for each kind, which
+    takes over a second. Passing every opponent array through here keeps one kind."""
+    return jnp.array(np.asarray(a, dtype=np.float32))
+
+
+@partial(jax.jit, static_argnames=("cfg", "wall_env"))
+def cost_terms(X, U, ref, cfg, opponent_xy_0, opponent_xy_1, opponent_xy_2, wall_env):
+    """Each cost term of one trajectory, summed over the horizon. Compiled: called
+    uncompiled, cost() took ~21 ms per pose on the Jetson."""
+    return cost(X, U, ref, cfg, opponent_xy_0, opponent_xy_1, opponent_xy_2, wall_env,
+                return_components=True)
+
 def save_trajectory_snapshot(
     paths, costs, selected, ref,
     opponent_0, opponent_1, opponent_2,
@@ -793,6 +895,12 @@ class MPPI(Node):
         self.cmd_hist = deque()   # (time.monotonic(), speed, steer) of each sent /drive
         self.get_logger().info(f'pose_offset {self.pose_offset:.3f} m, delay_comp {self.delay_comp:.3f} s'
                                + (' (off)' if self.delay_comp <= 0 else ''))
+        # true = also publish /mppi/stats every callback and /mppi/config once, for
+        # tools/run_recorder.py (launch/sim_lev_blocked_debug_launch.py sets it). Off by default.
+        self.declare_parameter('publish_debug', False)
+        self.publish_debug = bool(self.get_parameter('publish_debug').value)
+        self.last_callback_time = None
+        self.last_stats_ms = float('nan')
 
         # TODO: create ROS subscribers and publishers
         #       use MPPI as a tracker (similar to pure pursuit)
@@ -887,9 +995,9 @@ class MPPI(Node):
         self.config = MPPIConfig()
         self.U = jnp.zeros((self.config.H, self.config.NU))  # mean control sequence
         self.key = jax.random.PRNGKey(0)
-        self.opponent_xy_0 = jnp.full((self.config.H, 2),1000.0)
-        self.opponent_xy_1 = jnp.full((self.config.H, 2),1000.0)
-        self.opponent_xy_2 = jnp.full((self.config.H, 2),1000.0)
+        self.opponent_xy_0 = jnp.full((self.config.H, 2),1000.0, dtype=jnp.float32)  # float32, not weakly typed: else mppi_step recompiles (~1-2 s, no /drive) when the first opponent appears
+        self.opponent_xy_1 = jnp.full((self.config.H, 2),1000.0, dtype=jnp.float32)  # float32, not weakly typed: else mppi_step recompiles (~1-2 s, no /drive) when the first opponent appears
+        self.opponent_xy_2 = jnp.full((self.config.H, 2),1000.0, dtype=jnp.float32)  # float32, not weakly typed: else mppi_step recompiles (~1-2 s, no /drive) when the first opponent appears
 
         self.opponent_path_time_0 = None
         self.opponent_path_time_1 = None
@@ -909,7 +1017,65 @@ class MPPI(Node):
             self.wall_env
         )
 
-        
+        if self.publish_debug:
+            self.stats_pub_ = self.create_publisher(Float32MultiArray, '/mppi/stats', 10)
+            # latched: a recorder that starts later still gets it
+            latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+            self.config_pub_ = self.create_publisher(String, '/mppi/config', latched)
+            cfg = self.config
+            config = {
+                'mppi_config': {k: getattr(cfg, k) for k in dir(cfg)
+                                if k.isupper() and not callable(getattr(cfg, k))},
+                'parameters': {'track': track, 'wall_map_yaml': map_yaml,
+                               'waypoint_path': csv_path, 'pose_offset': self.pose_offset,
+                               'delay_comp': self.delay_comp,
+                               'opponent_timeout': self.opponent_timeout},
+                'stats_fields': list(STATS_FIELDS)}
+            self.config_pub_.publish(String(data=json.dumps(config)))
+            # compile now, so the first driving callback isn't slow. publish_stats always passes
+            # plain float32 opponent arrays (see strong()), so this one compile is the only one.
+            parked = strong(np.full((cfg.H, 2), 1000.0))
+            cost_terms(jnp.zeros((cfg.H + 1, cfg.NX)), self.U,
+                       jnp.zeros((cfg.H + 1, cfg.NX)), cfg, parked, parked, parked, self.wall_env)
+            self.get_logger().info('publish_debug: /mppi/stats and /mppi/config on')
+
+    def publish_stats(self, t_start, mppi_ms, callback_ms, state, ref_path, selected,
+                      sampled_costs, sampled_controls, opponents, wall_distances,
+                      speed_cmd, steer_cmd):
+        """One /mppi/stats message (fields: STATS_FIELDS). Runs after /drive is published,
+        so it doesn't delay the command."""
+        t_stats = time.perf_counter()
+        cfg = self.config
+        terms = cost_terms(selected, self.U, ref_path, cfg, *[strong(o) for o in opponents],
+                           self.wall_env)
+        terms = {k: float(v) for k, v in terms.items()}
+        # step-0 weights exactly as mppi_step computes them, for the effective sample size
+        c = np.asarray(sampled_costs, dtype=np.float64)
+        n = (c - c.min()) / (c.max() - c.min() + 1e-6)
+        w = np.exp(-(n - n.min()) / cfg.LAMBDA)
+        w /= w.sum()
+        lock = float(jnp.mean(jnp.abs(sampled_controls[..., 1]) >= cfg.MAX_STEER - 1e-6)) * 100
+        plan_xy = np.asarray(selected)[1:, :2]
+        opp_min, active = [], []
+        for opp in opponents:
+            o = np.asarray(opp)
+            on = bool(np.abs(o).max() < 900.0)        # inactive = parked at (1000, 1000)
+            active.append(1.0 if on else 0.0)
+            opp_min.append(float(np.linalg.norm(plan_xy - o, axis=1).min()) if on else np.nan)
+        period_ms = (np.nan if self.last_callback_time is None
+                     else (t_start - self.last_callback_time) * 1e3)
+        self.last_callback_time = t_start
+        s = np.asarray(state, dtype=np.float64)
+        row = [callback_ms, mppi_ms, period_ms, *s[:4], float(speed_cmd), float(steer_cmd),
+               float(ref_path[0, 3]),
+               terms['Track'], terms['Heading'], terms['Velocity'], terms['Wall'],
+               terms['Opponent'], terms['Acceleration'], terms['Steering'], terms['Progress'],
+               terms['TOTAL'], lock, float(1.0 / np.sum(w ** 2)),
+               float(np.min(wall_distances)), *opp_min, *active, self.last_stats_ms]
+        assert len(row) == len(STATS_FIELDS)
+        self.stats_pub_.publish(Float32MultiArray(data=[float(v) for v in row]))
+        self.last_stats_ms = (time.perf_counter() - t_stats) * 1e3
+
     def opponent_callback_0(self, msg):
         if len(msg.poses) == 0:
             self.opponent_path_time_0 = None
@@ -1056,6 +1222,7 @@ class MPPI(Node):
         return x, y, yaw
 
     def odom_callback(self, odom_msg):
+        t_callback = time.perf_counter()   # for /mppi/stats (publish_debug)
         # TODO: extract the state x0 = [p_x, p_y, yaw, v] from the ROS msg
 
         self.car_x = odom_msg.pose.pose.position.x
@@ -1122,7 +1289,7 @@ class MPPI(Node):
         self.key, subkey = jax.random.split(self.key)
         now = self.get_clock().now().nanoseconds * 1e-9
 
-        inactive = jnp.full((self.config.H, 2), 1000.0)
+        inactive = jnp.full((self.config.H, 2), 1000.0, dtype=jnp.float32)  # float32, not weakly typed: else mppi_step recompiles (~1-2 s, no /drive) when the first opponent appears
 
         opponent_xy_0 = (
             self.opponent_xy_0
@@ -1147,7 +1314,7 @@ class MPPI(Node):
 
         # TODO: run MPPI, keep the new mean control sequence in self.U
 
-
+        t_mppi = time.perf_counter()
         self.U, sampled_paths, sampled_costs, sampled_controls = mppi_step(
             subkey,
             self.U,
@@ -1159,6 +1326,9 @@ class MPPI(Node):
             opponent_xy_2,
             self.wall_env
         )
+        if self.publish_debug:
+            jax.block_until_ready(self.U)     # JAX runs asynchronously: wait, then time it
+        mppi_ms = (time.perf_counter() - t_mppi) * 1e3
 
         selected_trajectory = simulate_jit(
             vehicle_state,
@@ -1299,6 +1469,13 @@ class MPPI(Node):
 
         self.publish_drive(speed_output, steer_output)
 
+        if self.publish_debug:
+            self.publish_stats(
+                t_callback, mppi_ms, (time.perf_counter() - t_callback) * 1e3,
+                vehicle_state, ref_path, selected_trajectory, sampled_costs, sampled_controls,
+                (opponent_xy_0, opponent_xy_1, opponent_xy_2), wall_distances,
+                speed_output, steer_output)
+
     def calc_ref_trajectory(self, x0, cx, cy, cyaw, cv):
         """
         Calculate interpolated reference trajectory for H steps: [x, y, yaw, v]
@@ -1310,6 +1487,16 @@ class MPPI(Node):
         :param cv: speed profile
         :return: reference trajectory ref (H+1 x NX)
         """
+        if self.config.REF_MODE == 'reachable':
+            return calc_reachable_ref_trajectory(
+                float(x0[0]), float(x0[1]), float(x0[3]),
+                cx, cy, cyaw, cv,
+                self.config.DT,
+                self.config.H,
+                self.config.MAX_SPEED,
+                self.config.MAX_ACCEL,
+                self.config.MIN_ACCEL
+            )
         return calc_interpolated_ref_trajectory(
             x0[0], x0[1],
             cx, cy, cyaw, cv,
