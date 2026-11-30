@@ -173,12 +173,14 @@ def bag_to_arrays(bag_dir, meta):
             meta['mppi'] = json.loads(msg.data)
         elif topic in true_topic:
             p, tw = msg.pose.pose.position, msg.twist.twist.linear
+            st = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
             opp.append((t, true_topic[topic], p.x, p.y, yaw_of(msg.pose.pose.orientation),
-                        float(np.hypot(tw.x, tw.y))))
+                        float(np.hypot(tw.x, tw.y)), st))
         elif topic in det_topic:
             p = msg.pose.pose.position
+            st = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
             det.append((t, det_topic[topic], p.x, p.y, yaw_of(msg.pose.pose.orientation),
-                        msg.twist.twist.linear.x))
+                        msg.twist.twist.linear.x, st))
         elif topic == '/opponent/detection_debug':
             row = list(msg.data)[:DEBUG_FIELDS]
             det_dbg.append((t, *row, *[np.nan] * (DEBUG_FIELDS - len(row))))
@@ -197,9 +199,11 @@ def bag_to_arrays(bag_dir, meta):
         return None
     t0 = drive[0][0]
 
-    def arr(rows, cols):
+    def arr(rows, cols, stamp_col=None):
         a = np.array(rows, dtype=float).reshape(-1, cols)
         a[:, 0] -= t0
+        if stamp_col is not None and len(a):
+            a[:, stamp_col] -= t0          # header stamps, same clock as receive times
         return a
 
     # predicted paths: t, slot, n_points, x0..x(m-1), y0..y(m-1) (NaN padded; n = 0 = the
@@ -222,8 +226,8 @@ def bag_to_arrays(bag_dir, meta):
             'drive': arr(drive, 3),                # t, speed, steer
             'collisions': arr(collisions, 2),      # t, 1 = contact starts / 0 = ends
             'stats': arr(stats, n_stats),          # t, STATS_FIELDS (meta mppi.stats_fields)
-            'opp_true': arr(opp, 6),               # t, opponent 0..2, x, y, yaw, speed (base_link)
-            'det': arr(det, 6),                    # t, slot, x, y, raceline yaw, speed
+            'opp_true': arr(opp, 7, 6),            # t, opponent 0..2, x, y, yaw, speed (base_link), stamp
+            'det': arr(det, 7, 6),                 # t, slot, x, y, raceline yaw, speed, stamp (scan time)
             'det_debug': arr(det_dbg, 1 + DEBUG_FIELDS),
             'pred': arr(pred_rows, 3 + 2 * m),     # t, slot, n, x.., y..
             'est': arr(est, 5),                    # t, slot, x, y, speed (predictor's filter)

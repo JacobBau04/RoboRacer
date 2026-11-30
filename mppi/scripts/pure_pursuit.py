@@ -23,8 +23,10 @@ class OpponentPurePursuit(Node):
 
         bringup = get_package_share_directory('mppi_bringup')
 
+        # FRENET_PLAN step 3: the same raceline MPPI, the detector and the predictor use, so the
+        # opponent drives the line the predictor assumes. Old one: 'old', 'lev_testing', 'lev_blocked.csv'
         csv_path = os.path.join(
-            bringup, 'waypoints', 'old', 'lev_testing', 'lev_blocked.csv'
+            bringup, 'waypoints', 'frenet', 'lev_blocked_mincurv.csv'
         )
 
         data = np.loadtxt(csv_path, delimiter=';', comments='#')

@@ -38,6 +38,7 @@ from matplotlib.collections import LineCollection
 TODO s:
 - change raceline progress penality to frenet frame & use current speed (w/ max accel) as starting point for reference trajectory so ref trajectory is possible), track_deviation_penalty
 - reduce steering noise (fewer trajectories pinned at extremes)
+-? problem: not making passes. solultion?: increase time horizon > 2s so the end of a pass can be rewarded (or maybe find a different way to reward it)
 -? more efficient MPPI sampling: place a constaint on "car cant go outside of walls"
 -? run MPC on final MPPI trajectory (with convex "stay inside circle" constraint from this paper: MPPI-IPDDP: A Hybrid Method of Collision-Free Smooth Trajectory Generation for Autonomous Robots)
 
@@ -57,6 +58,14 @@ Every ego_racecar/odom message:
     - compute the cost-to-go;
     - per step, scale the costs to 0-1 and softmax with λ = 0.05;
     - take the weighted average as the new plan.
+
+    - REFERENCE (REF_MODE 'reachable' -> calc_reachable_ref_trajectory in mppi_utils.py), 21 points:
+        - point 0 = raceline point nearest the car, at the car's measured speed v (x0[3], not v_s)
+        - each step: speed moves toward min(raceline speed, MAX_SPEED), changing by at most
+          MAX_ACCEL x DT = +0.32 m/s or MIN_ACCEL x DT = -0.3 m/s
+        - each point moves along the raceline by speed x DT (0.1 s); its yaw = raceline yaw there
+        - track, heading and velocity costs compare plan step t to reference point t
+
     - COSTS
         - straight-line (x,y) dist to ref point
         - v error
@@ -120,9 +129,9 @@ class MPPIConfig:
     MIN_STEER: float = -0.38  # minimum steering angle [rad] (car: was -0.4189; the MPC raced with 0.38)
     MAX_STEER: float = 0.38  # maximum steering angle [rad] (car: was 0.4189)
     MIN_ACCEL: float = -3.0  # minimum acceleration [m/ss]
-    MAX_ACCEL: float = 3.0  # maximum acceleration [m/ss] 
+    MAX_ACCEL: float = 3.2  # maximum acceleration [m/ss] (FRENET_PLAN A-T3: = the raceline's a_x 3.2, measured on the car; was 3.0)
     MIN_SPEED: float = 0.0  # minimum speed [m/s]
-    MAX_SPEED: float = 2.5  # maximum speed [m/s] (car first run: was 2.5; levine_race asks 2.1-2.3)
+    MAX_SPEED: float = 8.0  # maximum speed [m/s] (FRENET_PLAN A-T3: = the raceline's v_max 8.0, so its speed profile is used; was 2.5 = car first run)
     # Reference speed along the raceline. 'reachable': starts at the car's measured speed, changes by at
     # most MAX_ACCEL / MIN_ACCEL, capped at MAX_SPEED (calc_reachable_ref_trajectory). 'time': the
     # waypoints' own speed (the original; 4.1-7.6 m/s on lev_blocked, so following a car looked expensive
@@ -132,7 +141,19 @@ class MPPIConfig:
 
     
     # Tracking
-    TRACK_DEVIATION_PENALTY = 0.25
+    TRACK_DEVIATION_PENALTY = 0.25  # unused since FRENET_PLAN step 6: split into the two below
+    # FRENET_PLAN step 6: the track cost, split into a sideways part d and an along-track part lag,
+    # both measured from reference point t along its heading psi_t (cheap: two dot products):
+    #   lag = e . (cos psi_t, sin psi_t),  d = e . (-sin psi_t, cos psi_t),  e = plan xy - ref xy
+    # This is a rotation of the same error vector, so with both weights 0.25 the cost is exactly the
+    # old 0.25 * distance^2, in corners too. TRACK_D_PENALTY is the full d weight; mppi_step gets the
+    # d weight as an argument (w_d, float32) so it can change every callback without recompiling.
+    TRACK_D_PENALTY = 0.5   # FRENET_PLAN step 11 (B-T4): full d weight 0.25 -> 0.5 (pull onto the line; ramp still lowers it to W_D_NEAR near an opponent)
+    # FRENET_PLAN step 8 follow-up: True = exact split (project each plan point onto the reference
+    # polyline); False = cheap split (from reference point t along its heading). The cheap one was
+    # off by 0.16 m on average at speed (the plan lags far behind its reference point in corners).
+    FRENET_EXACT = True
+    TRACK_LAG_PENALTY = 0.25  # FRENET_PLAN step 10 (B-T3) tried 0.5: solo lap -0.28 s (17.66 -> 17.38), but opponent wall time 18 -> 31 s/run (p = 0.52); kept 0.25
     HEADING_PENALTY = 0.2
     VELOCITY_PENALTY = 1
 
@@ -154,6 +175,36 @@ class MPPIConfig:
     SOFT_WALL_BUBBLE = 0.6
     SOFT_WALL_AVOIDANCE_PENALTY = 0.05
     OPPONENT_BUBBLE = 0.3
+
+    # Car geometry along the raceline (positions are the ego's rear axle = its pose, and the
+    # opponent's center = its prediction). Sim F1TENTH: length 0.58 m, wheelbase 0.33 m.
+    EGO_REAR_M = 0.12           # rear axle -> rear bumper
+    EGO_FRONT_M = 0.46          # rear axle -> front bumper
+    OPP_HALF_M = 0.29           # opponent center -> its bumpers
+
+    # FRENET_PLAN A-T3 fix ("follow cap"): while an opponent is ahead (bumper gap >= 0) and within
+    # the distance needed to slow to its speed + FOLLOW_MARGIN at FOLLOW_DECEL (+ FOLLOW_BUFFER_M),
+    # the reference speed is capped at that speed. Following then costs little, and passing at up
+    # to FOLLOW_MARGIN faster than the opponent is still free.
+    FOLLOW_CAP = True
+    FOLLOW_MARGIN = 1.0         # [m/s]
+    FOLLOW_DECEL = 2.0          # [m/s^2]
+    FOLLOW_BUFFER_M = 1.0       # [m]
+
+    # FRENET_PLAN step 9: lower the d weight near an opponent so going around it is cheap.
+    # One weight per callback (the same for every sample), from the gap between the bumpers along
+    # the raceline (linear ramps):
+    #   opponent ahead:  full beyond D_FAR, down to W_D_NEAR at D_NEAR
+    #   alongside, or ahead of it by less than MERGE_START: W_D_NEAR
+    #   past it: back up to full between MERGE_START and MERGE_END
+    # Positions are the ego's rear axle (the pose) and the opponent's center (the prediction).
+    D_RAMP = True               # False: always TRACK_D_PENALTY (as in step 6)
+    W_D_NEAR = 0.05             # d weight near the opponent [same units as TRACK_D_PENALTY]
+    D_FAR = 3.0                 # [m] behind it: full weight beyond this bumper gap
+    D_NEAR = 0.58               # [m] behind it: W_D_NEAR within this gap (1 car length)
+    MERGE_START = 0.58          # [m] past it: W_D_NEAR until this gap (1 car length) ...
+    MERGE_END = 1.16            # [m] ... back to full at this gap (2 car lengths)
+    # (EGO_REAR_M, EGO_FRONT_M, OPP_HALF_M: defined above with the follow cap)
 
 def dynamics(x, u, cfg):
     """
@@ -251,7 +302,7 @@ def rollout(x0, U, cfg):
 
 
 def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
-         debug=False, return_components=False):
+         debug=False, return_components=False, w_d=None):
     """
     Cost of each step of one trajectory (README Section III.a): c[t] is the cost
     of applying u_t and reaching x_{t+1}
@@ -451,7 +502,43 @@ def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
         velocity_ref = ref[1:, 3]
         return (velocity_X - velocity_ref) **2
 
-    track_cost = track_deviation_penalty(X, ref) * cfg.TRACK_DEVIATION_PENALTY
+    # FRENET_PLAN step 6: d and lag of each step, from reference point t along its heading
+    def track_frenet_errors(X, ref):
+        e = X[1:, :2] - ref[1:, :2]
+        c, s = jnp.cos(ref[1:, 2]), jnp.sin(ref[1:, 2])
+        lag = e[:, 0] * c + e[:, 1] * s           # + = ahead of the reference point
+        d = -e[:, 0] * s + e[:, 1] * c            # + = left of it
+        return d, lag
+
+    # exact: project each plan point onto the reference polyline (20 segments)
+    def track_frenet_errors_exact(X, ref):
+        P = ref[:, :2]
+        A = P[:-1]
+        seg = P[1:] - A
+        L = jnp.maximum(jnp.linalg.norm(seg, axis=1), 1e-6)
+        u = seg / L[:, None]
+        s_pts = jnp.concatenate((jnp.zeros(1), jnp.cumsum(L)))
+        q = X[1:, :2]                                              # (H, 2)
+        rel = q[:, None, :] - A[None, :, :]                        # (H, 20, 2)
+        a = jnp.clip(jnp.sum(rel * u[None], axis=2), 0.0, L[None, :])
+        proj = A[None] + a[..., None] * u[None]
+        dist = jnp.linalg.norm(q[:, None, :] - proj, axis=2)      # (H, 20)
+        k = jnp.argmin(dist, axis=1)
+        h = jnp.arange(q.shape[0])
+        lag = s_pts[k] + a[h, k] - s_pts[1:]                       # + = ahead of reference point t
+        cross = u[k, 0] * (q[:, 1] - proj[h, k, 1]) - u[k, 1] * (q[:, 0] - proj[h, k, 0])
+        d = jnp.where(cross >= 0, 1.0, -1.0) * dist[h, k]          # + = left
+        return d, lag
+
+    if w_d is None:
+        w_d = cfg.TRACK_D_PENALTY
+    if cfg.FRENET_EXACT:
+        track_d, track_lag = track_frenet_errors_exact(X, ref)
+    else:
+        track_d, track_lag = track_frenet_errors(X, ref)
+    track_d_cost = track_d ** 2 * w_d
+    track_lag_cost = track_lag ** 2 * cfg.TRACK_LAG_PENALTY
+    track_cost = track_d_cost + track_lag_cost
 
     heading_cost = heading_error(X, ref) * cfg.HEADING_PENALTY
 
@@ -481,6 +568,8 @@ def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
     if return_components:
         return {
             "Track": jnp.sum(track_cost),
+            "TrackD": jnp.sum(track_d_cost),
+            "TrackLag": jnp.sum(track_lag_cost),
             "Heading": jnp.sum(heading_cost),
             "Opponent": jnp.sum(opponent_cost),
             "Wall": jnp.sum(wall_cost),
@@ -495,7 +584,7 @@ def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
 
 
 @partial(jax.jit, static_argnames=("cfg", "wall_env"))
-def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env):
+def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env, w_d):
     """
     One MPPI update (README Section IV)
     :param key: JAX random key, a new one at every call
@@ -529,8 +618,10 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, w
     #         (vectorize cost() with jax.vmap), then the cost-to-go
     #         S[k, t] = c[k, t] + ... + c[k, H-1] (cumsum of the reversed steps)
 
-    cost_vectorized = jax.vmap(cost,in_axes=(0, 0, None, None, None, None, None, None))
-    S_array = cost_vectorized(all_trajectories,sampled_controls,ref,cfg,opponent_xy_0,opponent_xy_1,opponent_xy_2,wall_env)
+    # w_d (FRENET_PLAN step 6): the d weight for this callback, the same for every sample
+    cost_vectorized = jax.vmap(lambda Xk, Uk: cost(Xk, Uk, ref, cfg, opponent_xy_0, opponent_xy_1,
+                                                   opponent_xy_2, wall_env, w_d=w_d))
+    S_array = cost_vectorized(all_trajectories, sampled_controls)
     cost_to_go = jnp.flip(jnp.cumsum(jnp.flip(S_array, axis=1), axis=1),axis=1)
     
     # TODO 4. Weight: for each step t, normalize S[:, t] to [0, 1] over the
@@ -568,6 +659,13 @@ STATS_FIELDS = (
     'plan_min_opp0_m', 'plan_min_opp1_m', 'plan_min_opp2_m',  # ... to each opponent prediction
     'opp0_active', 'opp1_active', 'opp2_active',              # 1 = MPPI used that prediction
     'stats_ms_prev',    # what the previous publish_stats call cost (the debug overhead)
+    'follow_cap_mps',   # FRENET_PLAN A-T3 fix: reference speed cap this callback (MAX_SPEED = none)
+    # FRENET_PLAN step 6 (cost_track = cost_d + cost_lag)
+    'cost_d', 'cost_lag',   # the chosen plan's sideways and along-track track cost
+    'w_d',                  # d weight used this callback
+    'opp_gap_m',            # gap to the opponent that set w_d (step 9; NaN = none)
+    'frenet_d_err_max',     # chosen plan: largest |cheap d - exact d| over the horizon [m]
+    'frenet_lag_err_max',   # ... and |cheap lag - exact lag| [m] (exact = projection on the reference)
 )
 
 
@@ -578,12 +676,40 @@ def strong(a):
     return jnp.array(np.asarray(a, dtype=np.float32))
 
 
+def frenet_cheap_vs_exact(X, ref):
+    """FRENET_PLAN step 6 / SIM_TO_REAL_NOTES entry 6: how far the cheap d and lag (from reference
+    point t along its heading) are from the exact ones (the plan point projected onto the reference
+    polyline: s along it, signed distance to it) for one trajectory. Returns the largest
+    |d difference| and |lag difference| over the horizon [m]. numpy, debug output only."""
+    P = ref[:, :2]
+    seg = P[1:] - P[:-1]
+    L = np.maximum(np.linalg.norm(seg, axis=1), 1e-9)
+    u = seg / L[:, None]
+    s_pts = np.concatenate(([0.0], np.cumsum(L)))          # s of each reference point
+    q = X[1:, :2]                                          # plan points 1..H
+    rel = q[:, None, :] - P[None, :-1, :]                  # (H, segments, 2)
+    a = np.clip(np.sum(rel * u[None], axis=2), 0.0, L[None, :])
+    proj = P[None, :-1, :] + a[..., None] * u[None]
+    dist = np.linalg.norm(q[:, None, :] - proj, axis=2)
+    k = np.argmin(dist, axis=1)
+    h = np.arange(len(q))
+    s_exact = s_pts[k] + a[h, k]
+    cross = u[k, 0] * (q[:, 1] - proj[h, k, 1]) - u[k, 1] * (q[:, 0] - proj[h, k, 0])
+    d_exact = np.sign(cross) * dist[h, k]
+    lag_exact = s_exact - s_pts[1:]                        # vs reference point t = 1..H
+    e = q - P[1:]
+    c, sn = np.cos(ref[1:, 2]), np.sin(ref[1:, 2])
+    lag_cheap = e[:, 0] * c + e[:, 1] * sn
+    d_cheap = -e[:, 0] * sn + e[:, 1] * c
+    return float(np.max(np.abs(d_cheap - d_exact))), float(np.max(np.abs(lag_cheap - lag_exact)))
+
+
 @partial(jax.jit, static_argnames=("cfg", "wall_env"))
-def cost_terms(X, U, ref, cfg, opponent_xy_0, opponent_xy_1, opponent_xy_2, wall_env):
+def cost_terms(X, U, ref, cfg, opponent_xy_0, opponent_xy_1, opponent_xy_2, wall_env, w_d):
     """Each cost term of one trajectory, summed over the horizon. Compiled: called
     uncompiled, cost() took ~21 ms per pose on the Jetson."""
     return cost(X, U, ref, cfg, opponent_xy_0, opponent_xy_1, opponent_xy_2, wall_env,
-                return_components=True)
+                return_components=True, w_d=w_d)
 
 def save_trajectory_snapshot(
     paths, costs, selected, ref,
@@ -960,7 +1086,11 @@ class MPPI(Node):
         self.wall_origin_np = np.asarray(self.wall_env.wall_origin)
         self.wall_resolution = self.wall_env.wall_resolution
 
-        if os.path.basename(csv_path) == 'lev_blocked.csv':
+        # Format from the file's content, not its name (FRENET_PLAN step 3): ';' = the lev_blocked
+        # layout (s; x; y; psi; kappa; vx; ...), ',' = x, y, yaw, v.
+        with open(csv_path) as f:
+            first_row = next((ln for ln in f if ln.strip() and not ln.lstrip().startswith('#')), '')
+        if ';' in first_row:
 
             self.waypoints = np.loadtxt(
                 csv_path,
@@ -987,6 +1117,12 @@ class MPPI(Node):
             self.ref_v = self.waypoints[:, 3].copy()
        
 
+        # arc length along the raceline (closed), for gaps to opponents (follow cap, d-weight ramp)
+        seg = np.hypot(np.diff(self.ref_x, append=self.ref_x[0]), np.diff(self.ref_y, append=self.ref_y[0]))
+        self.ref_s = np.concatenate(([0.0], np.cumsum(seg[:-1])))
+        self.ref_len = float(np.sum(seg))
+        self.last_follow_cap = float('nan')
+
         self.yaw = None
         self.car_x = None
         self.car_y = None
@@ -1005,6 +1141,12 @@ class MPPI(Node):
 
         self.opponent_timeout = 2.0
 
+        # FRENET_PLAN step 6: the d weight passed into mppi_step, always a float32 array (a Python
+        # float would make mppi_step compile again: see SIM_TO_REAL_NOTES.md entry 5)
+        self.w_d_full = jnp.asarray(self.config.TRACK_D_PENALTY, dtype=jnp.float32)
+        self.last_w_d = self.w_d_full
+        self.last_opp_gap = float('nan')
+
         mppi_step(
             self.key,
             self.U,
@@ -1014,7 +1156,8 @@ class MPPI(Node):
             self.opponent_xy_0,
             self.opponent_xy_1,
             self.opponent_xy_2,
-            self.wall_env
+            self.wall_env,
+            self.w_d_full
         )
 
         if self.publish_debug:
@@ -1036,7 +1179,8 @@ class MPPI(Node):
             # plain float32 opponent arrays (see strong()), so this one compile is the only one.
             parked = strong(np.full((cfg.H, 2), 1000.0))
             cost_terms(jnp.zeros((cfg.H + 1, cfg.NX)), self.U,
-                       jnp.zeros((cfg.H + 1, cfg.NX)), cfg, parked, parked, parked, self.wall_env)
+                       jnp.zeros((cfg.H + 1, cfg.NX)), cfg, parked, parked, parked, self.wall_env,
+                       self.w_d_full)
             self.get_logger().info('publish_debug: /mppi/stats and /mppi/config on')
 
     def publish_stats(self, t_start, mppi_ms, callback_ms, state, ref_path, selected,
@@ -1047,7 +1191,7 @@ class MPPI(Node):
         t_stats = time.perf_counter()
         cfg = self.config
         terms = cost_terms(selected, self.U, ref_path, cfg, *[strong(o) for o in opponents],
-                           self.wall_env)
+                           self.wall_env, self.last_w_d)
         terms = {k: float(v) for k, v in terms.items()}
         # step-0 weights exactly as mppi_step computes them, for the effective sample size
         c = np.asarray(sampled_costs, dtype=np.float64)
@@ -1071,7 +1215,10 @@ class MPPI(Node):
                terms['Track'], terms['Heading'], terms['Velocity'], terms['Wall'],
                terms['Opponent'], terms['Acceleration'], terms['Steering'], terms['Progress'],
                terms['TOTAL'], lock, float(1.0 / np.sum(w ** 2)),
-               float(np.min(wall_distances)), *opp_min, *active, self.last_stats_ms]
+               float(np.min(wall_distances)), *opp_min, *active, self.last_stats_ms,
+               self.last_follow_cap,
+               terms['TrackD'], terms['TrackLag'], float(self.last_w_d), self.last_opp_gap,
+               *frenet_cheap_vs_exact(np.asarray(selected), np.asarray(ref_path))]
         assert len(row) == len(STATS_FIELDS)
         self.stats_pub_.publish(Float32MultiArray(data=[float(v) for v in row]))
         self.last_stats_ms = (time.perf_counter() - t_stats) * 1e3
@@ -1184,6 +1331,67 @@ class MPPI(Node):
 
         
 
+    def raceline_s(self, xy):
+        """Arc length of the raceline point nearest to xy (0.1 m spacing: within 0.05 m)."""
+        i = int(np.argmin((self.ref_x - xy[0]) ** 2 + (self.ref_y - xy[1]) ** 2))
+        return float(self.ref_s[i])
+
+    def follow_cap(self, ego_xy, v_ego):
+        """FRENET_PLAN A-T3 fix: the reference speed cap from opponents close ahead (MAX_SPEED if none)."""
+        cfg = self.config
+        cap = float(cfg.MAX_SPEED)
+        if not cfg.FOLLOW_CAP:
+            return cap
+        now = self.get_clock().now().nanoseconds * 1e-9
+        s_ego = self.raceline_s(ego_xy)
+        for xy, t in ((self.opponent_xy_0, self.opponent_path_time_0),
+                      (self.opponent_xy_1, self.opponent_path_time_1),
+                      (self.opponent_xy_2, self.opponent_path_time_2)):
+            if t is None or not (0 <= now - t <= self.opponent_timeout):
+                continue
+            o = np.asarray(xy)
+            if np.abs(o).max() >= 900.0:
+                continue
+            ds = (self.raceline_s(o[0]) - s_ego + self.ref_len / 2) % self.ref_len - self.ref_len / 2
+            gap = ds - cfg.EGO_FRONT_M - cfg.OPP_HALF_M            # our front -> its rear
+            if gap < 0.0:                                          # alongside or behind us: no cap
+                continue
+            n = min(5, len(o) - 1)
+            v_opp = float(np.sum(np.linalg.norm(np.diff(o[:n + 1], axis=0), axis=1)) / (n * cfg.DT))
+            v_c = v_opp + cfg.FOLLOW_MARGIN
+            need = max(0.0, v_ego ** 2 - v_c ** 2) / (2.0 * cfg.FOLLOW_DECEL) + cfg.FOLLOW_BUFFER_M
+            if gap <= need:
+                cap = min(cap, v_c)
+        return cap
+
+    def d_weight(self, ego_xy, opponents):
+        """FRENET_PLAN step 9: the d weight for this callback and the bumper gap that set it
+        (+ = opponent ahead, - = opponent behind; NaN = no active opponent). The lowest weight over
+        the active opponents wins."""
+        cfg = self.config
+        full = float(cfg.TRACK_D_PENALTY)
+        if not cfg.D_RAMP:
+            return full, float('nan')
+        s_ego = self.raceline_s(ego_xy)
+        best_w, best_gap = full, float('nan')
+        for opp in opponents:
+            o = np.asarray(opp)
+            if np.abs(o).max() >= 900.0:          # parked placeholder = no opponent in this slot
+                continue
+            ds = (self.raceline_s(o[0]) - s_ego + self.ref_len / 2) % self.ref_len - self.ref_len / 2
+            if ds >= 0.0:                          # its center is ahead of our rear axle
+                gap = ds - cfg.EGO_FRONT_M - cfg.OPP_HALF_M          # our front -> its rear
+                f = np.clip((gap - cfg.D_NEAR) / (cfg.D_FAR - cfg.D_NEAR), 0.0, 1.0)
+                signed_gap = gap
+            else:                                  # it is behind our rear axle
+                gap = -ds - cfg.EGO_REAR_M - cfg.OPP_HALF_M          # its front -> our rear
+                f = np.clip((gap - cfg.MERGE_START) / (cfg.MERGE_END - cfg.MERGE_START), 0.0, 1.0)
+                signed_gap = -gap
+            w = cfg.W_D_NEAR + (full - cfg.W_D_NEAR) * float(f)
+            if w < best_w or np.isnan(best_gap):
+                best_w, best_gap = min(w, best_w), signed_gap
+        return best_w, best_gap
+
     def publish_drive(self, speed, steering):
         msg = AckermannDriveStamped()
         msg.drive.speed = float(speed)
@@ -1258,13 +1466,17 @@ class MPPI(Node):
                 #       ref_x, ref_y, ref_yaw, ref_v are columns of self.waypoints
         
                 
+        # FRENET_PLAN A-T3 fix: the follow cap (MAX_SPEED when no opponent is close ahead)
+        v_cap = self.follow_cap(np.asarray(vehicle_state[:2]), float(v_meas))
+        self.last_follow_cap = v_cap
         ref_path = np.asarray(
         self.calc_ref_trajectory(
             vehicle_state,
             self.ref_x,
             self.ref_y,
             self.ref_yaw,
-            self.ref_v
+            self.ref_v,
+            v_max=v_cap
         )).copy()
 
         assert ref_path.shape == (self.config.H + 1, self.config.NX)
@@ -1312,6 +1524,11 @@ class MPPI(Node):
             else inactive
         )
 
+        # FRENET_PLAN step 9: the d weight for this callback (float32 array: no recompile)
+        w_d, self.last_opp_gap = self.d_weight(np.asarray(vehicle_state[:2]),
+                                               (opponent_xy_0, opponent_xy_1, opponent_xy_2))
+        self.last_w_d = jnp.asarray(w_d, dtype=jnp.float32)
+
         # TODO: run MPPI, keep the new mean control sequence in self.U
 
         t_mppi = time.perf_counter()
@@ -1324,7 +1541,8 @@ class MPPI(Node):
             opponent_xy_0,
             opponent_xy_1,
             opponent_xy_2,
-            self.wall_env
+            self.wall_env,
+            self.last_w_d
         )
         if self.publish_debug:
             jax.block_until_ready(self.U)     # JAX runs asynchronously: wait, then time it
@@ -1362,7 +1580,8 @@ class MPPI(Node):
                 opponent_xy_1,
                 opponent_xy_2,
                 self.wall_env,
-                return_components=True
+                return_components=True,
+                w_d=self.last_w_d
             )
 
             selected_breakdown = cost(
@@ -1374,7 +1593,8 @@ class MPPI(Node):
                 opponent_xy_1,
                 opponent_xy_2,
                 self.wall_env,
-                return_components=True
+                return_components=True,
+                w_d=self.last_w_d
             )
 
             best_breakdown = {
@@ -1476,7 +1696,7 @@ class MPPI(Node):
                 (opponent_xy_0, opponent_xy_1, opponent_xy_2), wall_distances,
                 speed_output, steer_output)
 
-    def calc_ref_trajectory(self, x0, cx, cy, cyaw, cv):
+    def calc_ref_trajectory(self, x0, cx, cy, cyaw, cv, v_max=None):
         """
         Calculate interpolated reference trajectory for H steps: [x, y, yaw, v]
 
@@ -1493,7 +1713,7 @@ class MPPI(Node):
                 cx, cy, cyaw, cv,
                 self.config.DT,
                 self.config.H,
-                self.config.MAX_SPEED,
+                self.config.MAX_SPEED if v_max is None else v_max,
                 self.config.MAX_ACCEL,
                 self.config.MIN_ACCEL
             )

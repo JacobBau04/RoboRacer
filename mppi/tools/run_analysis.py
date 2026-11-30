@@ -93,6 +93,9 @@ class Opponent:
     """One opponent's true center over time (from its base_link odom)."""
     def __init__(self, rows, k):
         r = rows[rows[:, 1] == k]
+        if r.shape[1] > 6:
+            r = r.copy()
+            r[:, 0] = r[:, 6]             # header stamp = when this pose was true
         r = r[np.argsort(r[:, 0])]
         self.k, self.name = k, NAMES[k]
         self.t = r[:, 0]
@@ -226,6 +229,13 @@ def analyze(run_dir):
 
     for lp in laps:
         m = (t >= lp['t_start']) & (t < lp['t_end'])
+        # sim time: the sim may run slower than real time (no /clock), so scale the wall-clock
+        # lap by this lap's realtime factor (distance moved / integral of reported speed)
+        mm = m[1:]
+        moved = np.hypot(np.diff(x), np.diff(y))[mm].sum()
+        integ = np.sum(v[1:][mm] * np.diff(t)[mm])
+        lp['rtf'] = float(moved / integ) if integ > 1.0 else None
+        lp['lap_time_sim_s'] = lp['lap_time_s'] * lp['rtf'] if lp['rtf'] else None
         lp['avg_speed_mps'] = wmean(v, dt * m)
         lp['mean_abs_e_m'] = wmean(np.abs(e), dt * m)
         lp['max_abs_e_m'] = float(np.abs(e[m]).max()) if m.any() else None
@@ -278,6 +288,15 @@ def analyze(run_dir):
             if opp_on.any() else None,
             'plan_wall_violation_pct': float(100 * np.nanmean(
                 col['plan_min_wall_m'] < cfg.get('CAR_RADIUS', 0.16) + cfg.get('WALL_BUBBLE', 0.2)))}
+        if 'cost_d' in col:
+            # FRENET_PLAN step 6: the track cost split, the d weight, and the cheap-vs-exact error
+            w_full = cfg.get('TRACK_D_PENALTY', 0.25)
+            mppi['track_split'] = {'d': float(np.nanmean(col['cost_d'])),
+                                   'lag': float(np.nanmean(col['cost_lag']))}
+            mppi['w_d'] = {**stats(col['w_d']), 'full': w_full,
+                           'reduced_pct': float(100 * np.nanmean(col['w_d'] < w_full - 1e-6))}
+            mppi['frenet_err'] = {'d': stats(col['frenet_d_err_max']),
+                                  'lag': stats(col['frenet_lag_err_max'])}
 
     # --- opponents: distance, gap along the raceline, overtakes
     opp_res = {}
@@ -290,6 +309,7 @@ def analyze(run_dir):
         gap = np.where(ok, (s - so + L / 2) % L - L / 2, np.nan)
         # overtakes: gap goes from behind (< -0.3 m) to ahead (> +0.3 m) without a lap-wrap jump
         state, approach, passes, passed_by = None, None, [], []
+        encounters = 0             # times you closed to within 3 m behind it
         for i in range(len(t)):
             g = gap[i]
             if not np.isfinite(g) or (i and np.isfinite(gap[i - 1]) and abs(g - gap[i - 1]) > L / 4):
@@ -297,6 +317,7 @@ def analyze(run_dir):
                 continue
             if -3.0 < g < 0 and approach is None:
                 approach = t[i]
+                encounters += 1
             if g <= -3.0:
                 approach = None
             new = 'behind' if g < -0.3 else 'ahead' if g > 0.3 else state
@@ -321,15 +342,25 @@ def analyze(run_dir):
             'close_behind_s': float(np.sum(dt * close_behind)),
             'contacts': sum(1 for h in contacts if h['opponent'] == o.name),
             'contact_s': float(sum(h['duration_s'] or 0 for h in contacts if h['opponent'] == o.name)),
-            'overtakes': len(passes), 'overtaken_by': len(passed_by),
+            'overtakes': len(passes), 'overtaken_by': len(passed_by), 'encounters': encounters,
+            'overtake_rate': (len(passes) / encounters) if encounters else None,
             'overtake_durations_s': [p['duration_s'] for p in passes],
             '_series': {'d_bub': d_bub, 'gap': gap}}
 
     # --- detector vs truth
     det = optional(raw, 'det', 6)
     det = det[det[:, 0] >= 0]
+    if det.shape[1] > 6:
+        # judge each detection against the truth at its scan time, not when it arrived
+        # (the difference is latency; reported separately)
+        detector_latency = stats((det[:, 0] - det[:, 6]) * 1e3)
+        det = det.copy()
+        det[:, 0] = det[:, 6]
+    else:
+        detector_latency = stats([])
     holder, derr, dhead = nearest_opponent(opps, det[:, 0], det[:, 2], det[:, 3], GHOST_M)
     detector = {'messages': int(len(det)), 'ghost_msgs': int(np.sum(holder < 0)),
+                'latency_ms': detector_latency,
                 'laser_x_offset': meta.get('laser_x_offset'), 'per_opponent': {}}
     # ghosts, grouped per slot into events (messages less than 0.3 s apart = one ghost)
     for slot in range(3):
@@ -447,10 +478,12 @@ def analyze(run_dir):
 
     events.sort(key=lambda ev: ev['t_s'])
     lap_times = [lp['lap_time_s'] for lp in laps]
+    sim_laps = [lp['lap_time_sim_s'] for lp in laps if lp.get('lap_time_sim_s')]
     results = {
         'run': meta['run'], 'note': meta.get('note', ''),
         'branch': meta.get('code', {}).get('git_branch'), 'commit': meta.get('code', {}).get('git_commit'),
         'laps': laps, 'lap_time': {**stats(lap_times), 'best': min(lap_times) if lap_times else None},
+        'lap_time_sim': {**stats(sim_laps), 'best': min(sim_laps) if sim_laps else None},
         'raceline_length_m': L, 'wall_hits': len(wall_hits), 'opp_contacts': len(contacts),
         'driving': driving, 'mppi': mppi, 'opponents': {k: {kk: vv for kk, vv in r.items() if kk != '_series'}
                                                         for k, r in opp_res.items()},
@@ -481,6 +514,9 @@ def diagnose_hit(h, drive, col, ts, det, holder, opps, t, x, y, ex, ey, cfg, pre
         out['last_cmd_age_s'] = round(float(th - dts[k]), 3)
         out['last_speed_cmd'] = round(float(drive[k, 1]), 2)
         out['last_steer_cmd'] = round(float(drive[k, 2]), 3)
+    # did the sim itself pause (no odometry)? then a /drive gap is not the controller's fault
+    wo = t[(t >= th - HIT_WINDOW_S) & (t <= th + 0.1)]
+    out['odom_gap_max_s'] = round(float(np.max(np.diff(wo))), 3) if len(wo) > 1 else None
     # what MPPI saw in its last plan before the hit
     if col and len(ts):
         j = np.searchsorted(ts, th) - 1
@@ -529,6 +565,9 @@ def diagnose_hit(h, drive, col, ts, det, holder, opps, t, x, y, ex, ey, cfg, pre
 def likely_cause(h, cfg):
     """A first guess from the context above, most specific first."""
     clear = cfg.get('CAR_RADIUS', 0.16) + cfg.get('WALL_BUBBLE', 0.2)
+    if (h.get('cmd_gap_max_s') or 0) > 0.3 and (h.get('odom_gap_max_s') or 0) > 0.8 * h['cmd_gap_max_s']:
+        return (f"the sim paused (no odometry for {h['odom_gap_max_s']:.2f} s, collision handling?), "
+                "not a controller stall; see the plan before it")
     if (h.get('cmd_gap_max_s') or 0) > 0.3:
         new = h.get('pred_appeared_s_before')
         if new is None:
@@ -625,6 +664,9 @@ def summary_text(meta, r):
     if r['laps']:
         add(f"  laps            {len(r['laps'])}: " + ', '.join(f"{lp['lap_time_s']:.2f}" for lp in r['laps'])
             + f" s   (mean {fmt(lt['mean'])}, best {fmt(lt['best'])})")
+        ls = r['lap_time_sim']
+        add(f"  laps, sim time  " + ', '.join(fmt(lp.get('lap_time_sim_s')) for lp in r['laps'])
+            + f" s   (mean {fmt(ls['mean'])}, best {fmt(ls['best'])}; wall time x the sim's realtime factor)")
     else:
         add('  laps            none complete (laps are timed between crossings of the '
             "raceline's first waypoint)")
@@ -659,6 +701,13 @@ def summary_text(meta, r):
             add(f"      {name:10s} {val:9.2f}   {m['cost_share_pct'].get(name, 0):5.1f}%")
         add(f"  plan within the wall bubble in {m['plan_wall_violation_pct']:.1f}% of callbacks; "
             f"an opponent prediction was active in {m['opponent_active_pct']:.0f}%")
+        if m.get('track_split'):
+            ts, wd, fe = m['track_split'], m['w_d'], m['frenet_err']
+            add(f"  track split     d {ts['d']:.2f}, lag {ts['lag']:.2f} (mean per callback); "
+                f"w_d mean {fmt(wd['mean'], 3)} (full {wd['full']}), lowered in {wd['reduced_pct']:.0f}% of callbacks")
+            add(f"  cheap vs exact  d: mean {fmt(fe['d']['mean'], 3)}, p95 {fmt(fe['d']['p95'], 3)}, "
+                f"max {fmt(fe['d']['max'], 3)} m; lag: mean {fmt(fe['lag']['mean'], 3)}, "
+                f"p95 {fmt(fe['lag']['p95'], 3)}, max {fmt(fe['lag']['max'], 3)} m (largest per plan)")
     else:
         add('  no /mppi/stats (publish_debug was off)')
     if r['opponents']:
