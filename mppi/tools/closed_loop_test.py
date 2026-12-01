@@ -55,7 +55,8 @@ def _diag_step(*a, **k):
     r = _orig_step(*a, **k)
     U, paths, c0, _ = r
     c0 = np.asarray(c0); cfg = node.config
-    nrm = (c0 - c0.min()) / (c0.max() - c0.min() + 1e-6); w = np.exp(-(nrm - nrm.min()) / cfg.LAMBDA); w /= w.sum()
+    # ===== HAIRPIN FIX 1: same weights as mppi_step now (raw costs, no min-max scaling) =====
+    w = np.exp(-(c0 - c0.min()) / cfg.LAMBDA); w /= w.sum()
     DIAG['ess'].append(1.0 / np.sum(w ** 2) / len(w))
     P = np.asarray(paths)[:, 1:, :2]
     cc = ((P[..., 0] - sdf_o[0]) / sdf_r).astype(int).clip(0, sdf.shape[1] - 1); rr = ((P[..., 1] - sdf_o[1]) / sdf_r).astype(int).clip(0, sdf.shape[0] - 1)

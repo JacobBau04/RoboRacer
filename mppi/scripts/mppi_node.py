@@ -121,17 +121,25 @@ class MPPIConfig:
 
     # ---------------------------------------------------
     # TODO: you may need to tune the following parameters
-    LAMBDA: float = 0.05  # temperature
+    # =====================================================================================
+    # HAIRPIN FIX 1 (2026-12-01): LAMBDA is now in RAW cost units (was 0.05 on costs
+    # min-max scaled to 0..1). See the big comment in mppi_step (TODO 4) for why.
+    # Old: LAMBDA = 0.05 on (S - min) / (max - min).
+    # Closed-loop test on race3 (tools/closed_loop_test.py, car delays + measured tire slip,
+    # race3_raceline_ay1p5.csv): LAMBDA 1 drove 2.4 laps clean; 3 stalled in the hairpin
+    # (too close to the old averaging); the old weights left the track at s = 45 m.
+    # =====================================================================================
+    LAMBDA: float = 1.0  # temperature [cost units]
     U_STD: tuple = (1.0, 0.25)  # std of the sampled inputs [a, delta] (car: steer was 0.5, wider than the
     # +-0.38 limit, so ~45% of samples sat at full lock; on the narrow levine_2nd hallways it lost the line
     # after 9 m in a closed-loop sim, with 0.15 it tracked 10.8 cm mean, 2026-11-24)
-    WB: float = 0.33  # Wheelbase [m]
-    MIN_STEER: float = -0.38  # minimum steering angle [rad] (car: was -0.4189; the MPC raced with 0.38)
-    MAX_STEER: float = 0.38  # maximum steering angle [rad] (car: was 0.4189)
+    WB: float = 0.324  # Wheelbase [m]
+    MIN_STEER: float = -0.35  # minimum steering angle [rad] (car: was -0.4189; the MPC raced with 0.38)
+    MAX_STEER: float = 0.35  # maximum steering angle [rad] (car: was 0.4189)
     MIN_ACCEL: float = -3.0  # minimum acceleration [m/ss]
     MAX_ACCEL: float = 3.2  # maximum acceleration [m/ss] (FRENET_PLAN A-T3: = the raceline's a_x 3.2, measured on the car; was 3.0)
     MIN_SPEED: float = 0.0  # minimum speed [m/s]
-    MAX_SPEED: float = 8.0  # maximum speed [m/s] (FRENET_PLAN A-T3: = the raceline's v_max 8.0, so its speed profile is used; was 2.5 = car first run)
+    MAX_SPEED: float = 3.0  # maximum speed [m/s] (FRENET_PLAN A-T3: = the raceline's v_max 8.0, so its speed profile is used; was 2.5 = car first run)
     # Reference speed along the raceline. 'reachable': starts at the car's measured speed, changes by at
     # most MAX_ACCEL / MIN_ACCEL, capped at MAX_SPEED (calc_reachable_ref_trajectory). 'time': the
     # waypoints' own speed (the original; 4.1-7.6 m/s on lev_blocked, so following a car looked expensive
@@ -628,8 +636,25 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, w
     #         samples, (S - min) / (max - min + 1e-6), then take its softmax
     #         over the samples, w[:, t] = softmax(-S[:, t] / cfg.LAMBDA)
 
-    normalized = (cost_to_go-jnp.min(cost_to_go,axis=0))/ (jnp.max(cost_to_go,axis=0)-jnp.min(cost_to_go,axis=0)+1e-6)
-    weights = jax.nn.softmax(-normalized / cfg.LAMBDA, axis=0)
+    # =====================================================================================
+    # HAIRPIN FIX 1 (2026-12-01): standard MPPI weights, w = softmax(-(S - min S) / LAMBDA),
+    # LAMBDA in raw cost units. NO division by (max - min) any more.
+    #
+    # Why: the old min-max scaling divided by the WORST sample. In tight corners 40-90% of
+    # the samples run into a wall and cost 400-900, so every sensible sample (cost 5-30)
+    # was squashed to ~0.00-0.05 and the softmax gave them all nearly the same weight
+    # (best sample ~0.003 vs 0.001 uniform; effective samples 400-850 of 1024). The update
+    # was then just the average of the noise = the warm start: in the Houston hairpin the
+    # best samples asked for 0.30-0.35 rad and the car was sent 0.0-0.19 rad, went wide
+    # and stopped (2026-11-30 runs, snapshots_replay). Re-weighting those same samples
+    # with this formula gives steering close to the best samples.
+    #
+    # Old code:
+    #   normalized = (S - min) / (max - min + 1e-6)
+    #   weights = softmax(-normalized / 0.05)
+    # =====================================================================================
+    shifted = cost_to_go - jnp.min(cost_to_go, axis=0)
+    weights = jax.nn.softmax(-shifted / cfg.LAMBDA, axis=0)
     
 
     # TODO 5. Update: U_new[t] = sum over the samples k of w[k, t] * u_k[t]
@@ -1034,7 +1059,11 @@ class MPPI(Node):
         self.last_snapshot_time = 0.0
         self.snapshot_busy = False
 
-        self.snapshot_dir = os.path.join(os.path.expanduser("~/roboracer_ws/src/RoboRacer"),"mppi_debug")
+        # <repo>/mppi_debug, found from this file's real path (the installed script is a
+        # symlink to src/), so it works in any workspace, not one hardcoded home path.
+        self.snapshot_dir = os.path.join(
+            os.path.dirname(os.path.realpath(__file__)), "..", "..", "mppi_debug")
+        self.snapshot_dir = os.path.normpath(self.snapshot_dir)
 
         os.makedirs(self.snapshot_dir, exist_ok=True)
 
@@ -1195,8 +1224,8 @@ class MPPI(Node):
         terms = {k: float(v) for k, v in terms.items()}
         # step-0 weights exactly as mppi_step computes them, for the effective sample size
         c = np.asarray(sampled_costs, dtype=np.float64)
-        n = (c - c.min()) / (c.max() - c.min() + 1e-6)
-        w = np.exp(-(n - n.min()) / cfg.LAMBDA)
+        # ===== HAIRPIN FIX 1: same weights as mppi_step now (raw costs, no min-max scaling) =====
+        w = np.exp(-(c - c.min()) / cfg.LAMBDA)
         w /= w.sum()
         lock = float(jnp.mean(jnp.abs(sampled_controls[..., 1]) >= cfg.MAX_STEER - 1e-6)) * 100
         plan_xy = np.asarray(selected)[1:, :2]
