@@ -125,13 +125,13 @@ class MPPIConfig:
     U_STD: tuple = (1.0, 0.25)  # std of the sampled inputs [a, delta] (car: steer was 0.5, wider than the
     # +-0.38 limit, so ~45% of samples sat at full lock; on the narrow levine_2nd hallways it lost the line
     # after 9 m in a closed-loop sim, with 0.15 it tracked 10.8 cm mean, 2026-11-24)
-    WB: float = 0.33  # Wheelbase [m]
-    MIN_STEER: float = -0.38  # minimum steering angle [rad] (car: was -0.4189; the MPC raced with 0.38)
-    MAX_STEER: float = 0.38  # maximum steering angle [rad] (car: was 0.4189)
+    WB: float = 0.324  # Wheelbase [m]
+    MIN_STEER: float = -0.35  # minimum steering angle [rad] (car: was -0.4189; the MPC raced with 0.38)
+    MAX_STEER: float = 0.35  # maximum steering angle [rad] (car: was 0.4189)
     MIN_ACCEL: float = -3.0  # minimum acceleration [m/ss]
     MAX_ACCEL: float = 3.2  # maximum acceleration [m/ss] (FRENET_PLAN A-T3: = the raceline's a_x 3.2, measured on the car; was 3.0)
     MIN_SPEED: float = 0.0  # minimum speed [m/s]
-    MAX_SPEED: float = 8.0  # maximum speed [m/s] (FRENET_PLAN A-T3: = the raceline's v_max 8.0, so its speed profile is used; was 2.5 = car first run)
+    MAX_SPEED: float = 3.0  # maximum speed [m/s] (FRENET_PLAN A-T3: = the raceline's v_max 8.0, so its speed profile is used; was 2.5 = car first run)
     # Reference speed along the raceline. 'reachable': starts at the car's measured speed, changes by at
     # most MAX_ACCEL / MIN_ACCEL, capped at MAX_SPEED (calc_reachable_ref_trajectory). 'time': the
     # waypoints' own speed (the original; 4.1-7.6 m/s on lev_blocked, so following a car looked expensive
@@ -1034,7 +1034,11 @@ class MPPI(Node):
         self.last_snapshot_time = 0.0
         self.snapshot_busy = False
 
-        self.snapshot_dir = os.path.join(os.path.expanduser("~/roboracer_ws/src/RoboRacer"),"mppi_debug")
+        # <repo>/mppi_debug, found from this file's real path (the installed script is a
+        # symlink to src/), so it works in any workspace, not one hardcoded home path.
+        self.snapshot_dir = os.path.join(
+            os.path.dirname(os.path.realpath(__file__)), "..", "..", "mppi_debug")
+        self.snapshot_dir = os.path.normpath(self.snapshot_dir)
 
         os.makedirs(self.snapshot_dir, exist_ok=True)
 
