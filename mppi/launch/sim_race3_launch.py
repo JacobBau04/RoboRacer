@@ -36,6 +36,14 @@ def generate_launch_description():
     map_yaml = map_base + '.yaml'
     gym_config = os.path.join(bringup_share, 'config', 'sim_race3.yaml')
 
+    """
+    File	Corner grip (a_y)	Top speed	Average	Hairpin	Predicted lap
+    race3_raceline_ay1p2.csv (default)	1.2	3.0	2.35	0.96	31.0 s
+    race3_raceline_ay1p5.csv	1.5	3.0	2.47	1.07	28.7 s
+    race3_raceline.csv (original)	3.43	3.0	2.82	1.62	23.8 s
+    race3_raceline_vmax6.csv (new)	2.5	6.0	3.76	1.39	20.7 s
+    """
+
     args = [
         DeclareLaunchArgument('raceline', default_value='race3/race3_raceline_ay1p2.csv',
                               description='raceline CSV relative to mppi_bringup/waypoints'),
