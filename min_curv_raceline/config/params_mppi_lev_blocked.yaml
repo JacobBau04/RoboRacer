@@ -1,0 +1,43 @@
+# min_curv_raceline parameters for the RoboRacer MPPI controller on levine_blocked (FRENET_PLAN.md
+# step 2, 2026-11-29). Units are SI (m, s, rad).
+# Run (from the source tree, no build needed):
+#   cd ~/sim_ws/src/min_curv_raceline && ~/sim_ws/.venv/bin/python -m min_curv_raceline.min_curv_raceline \
+#       --params config/params_mppi_lev_blocked.yaml --no-plot
+
+# Lab 5 centerline: sim frame, counter-clockwise, first point = lev_blocked.csv's s = 0 (0.03, -0.07),
+# so lap timing stays comparable. Widths came from the map; map_yaml below re-measures them anyway.
+track_csv: ~/sim_ws/src/ese-6150-lab-5-pure-pursuit-group-12/pure_pursuit/waypoints/levine_centerline.csv
+output_dir: ~/sim_ws/src/min_curv_raceline/racelines
+output_name: lev_blocked_mppi
+waypoints_dir: ~/sim_ws/src/min_curv_raceline/racelines   # unused: write_mpc_csv is false
+write_mpc_csv: false                                       # don't write a Lab 7 MPC file
+# The RoboRacer MPPI file (lev_blocked.csv layout, 9 columns with track widths from the map):
+lev_blocked_csv: ~/sim_ws/src/RoboRacer/mppi_bringup/waypoints/frenet/lev_blocked_mincurv.csv
+map_yaml: ~/sim_ws/src/f1tenth_gym_ros/maps/levine_blocked.yaml
+
+vehicle:
+  width: 0.31              # m, the sim's car width
+  wheelbase: 0.33          # m, MPPI's WB
+  max_steer: 0.38          # rad, MPPI's MAX_STEER -> kappa_max = tan(0.38) / 0.33 = 1.21 1/m
+  safety_margin: 0.40      # m on top of half the car width: 0.555 m from each wall (was 0.25 -> 0.405 m:
+                           # the car kept >= 0.53 m from walls anyway, so it ran ~0.39 m off that line).
+                           # MPPI's wall cost
+                           # starts at 0.36 m (CAR_RADIUS 0.16 + WALL_BUBBLE 0.2), so the line
+                           # itself never costs wall penalty.
+
+limits:
+  mu: 0.4                  # -> a_y_max = 0.4 * 9.81 = 3.92 m/s^2 (conservative for the no-slip MPPI)
+  g: 9.81
+  a_x_max: 3.2             # m/s^2, measured on the car
+  a_brake_max: 3.0         # m/s^2, measured on the car
+  v_max: 8.0               # m/s; set MPPI's MAX_SPEED to the same number (FRENET_PLAN A-T3)
+
+discretization:
+  ds_opt: 0.3
+  ds_out: 0.1              # even spacing of the output (spacing = length / number of points)
+  smoothing_sigma: 0.05
+
+optimizer:
+  max_iters: 10
+  tol: 0.005
+  clearance_repairs: 5
