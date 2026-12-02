@@ -109,6 +109,20 @@ class WallEnv(InferEnv):
         self.wall_origin = jnp.asarray(origin, dtype=jnp.float32)
         self.wall_resolution = float(resolution)
 
+# RACE-READY (2026-12-02): node-level defaults (night_cfg keys starting with NODE_ override them).
+#   NODE_STEER_POSTMAP_TABLE: measured yaw-rate gain (actual / kinematic) vs speed from the 3 race3 runs (IMU);
+#     the sent steering = atan(tan(planned) / gain(v)). null = off.
+#   NODE_MIN_START_SPEED: minimum speed command from rest (motor deadband ~0.3 m/s), only when MPPI's own plan
+#     intends to move and no opponent is predicted within 1.3 m ahead. 0 = off.
+NODE_DEFAULTS = {
+    'NODE_STEER_POSTMAP_TABLE': [[0, 1.0], [1.5, 1.0], [1.8, 0.93], [2.1, 0.8], [2.6, 0.74], [3.0, 0.72], [10, 0.72]],
+    'NODE_MIN_START_SPEED': 0.45,
+}
+# The car's 2026-11-30 behaviour (night_cfg:=<this>, plus max_speed:=3.0), checked bit-identical to its mppi_step:
+OLD_BEHAVIOUR_CFG = ('{"WEIGHTING": "minmax", "WEIGHT_PER_STEP": true, "STEER_NOISE_CORR": 0.0, "MAX_STEER": 0.35, '
+                     '"MIN_STEER": -0.35, "NODE_STEER_POSTMAP_TABLE": null, "NODE_MIN_START_SPEED": 0.0}')
+
+
 @dataclass(frozen=True)
 class MPPIConfig:
     # frozen so jax.jit can take it as a static argument: use tuples, not arrays
@@ -125,13 +139,13 @@ class MPPIConfig:
     U_STD: tuple = (1.0, 0.25)  # std of the sampled inputs [a, delta] (car: steer was 0.5, wider than the
     # +-0.38 limit, so ~45% of samples sat at full lock; on the narrow levine_2nd hallways it lost the line
     # after 9 m in a closed-loop sim, with 0.15 it tracked 10.8 cm mean, 2026-11-24)
-    WB: float = 0.33  # Wheelbase [m]
-    MIN_STEER: float = -0.38  # minimum steering angle [rad] (car: was -0.4189; the MPC raced with 0.38)
-    MAX_STEER: float = 0.38  # maximum steering angle [rad] (car: was 0.4189)
+    WB: float = 0.324  # Wheelbase [m]
+    MIN_STEER: float = -0.38  # minimum steering angle [rad] (race-ready: 0.38; car ran 0.35 on 2026-11-30)
+    MAX_STEER: float = 0.38  # maximum steering angle [rad] (race-ready: 0.38; launch arg max_steer overrides)
     MIN_ACCEL: float = -3.0  # minimum acceleration [m/ss]
     MAX_ACCEL: float = 3.2  # maximum acceleration [m/ss] (FRENET_PLAN A-T3: = the raceline's a_x 3.2, measured on the car; was 3.0)
     MIN_SPEED: float = 0.0  # minimum speed [m/s]
-    MAX_SPEED: float = 8.0  # maximum speed [m/s] (FRENET_PLAN A-T3: = the raceline's v_max 8.0, so its speed profile is used; was 2.5 = car first run)
+    MAX_SPEED: float = 3.0  # maximum speed [m/s] (FRENET_PLAN A-T3: = the raceline's v_max 8.0, so its speed profile is used; was 2.5 = car first run)
     # Reference speed along the raceline. 'reachable': starts at the car's measured speed, changes by at
     # most MAX_ACCEL / MIN_ACCEL, capped at MAX_SPEED (calc_reachable_ref_trajectory). 'time': the
     # waypoints' own speed (the original; 4.1-7.6 m/s on lev_blocked, so following a car looked expensive
@@ -154,8 +168,8 @@ class MPPIConfig:
     # off by 0.16 m on average at speed (the plan lags far behind its reference point in corners).
     FRENET_EXACT = True
     TRACK_LAG_PENALTY = 0.25  # FRENET_PLAN step 10 (B-T3) tried 0.5: solo lap -0.28 s (17.66 -> 17.38), but opponent wall time 18 -> 31 s/run (p = 0.52); kept 0.25
-    HEADING_PENALTY = 0.2
-    VELOCITY_PENALTY = 1
+    HEADING_PENALTY: float = 0.2
+    VELOCITY_PENALTY: float = 1
 
     # Collision avoidance
     WALL_AVOIDANCE_PENALTY = 600.0
@@ -174,7 +188,7 @@ class MPPIConfig:
     WALL_BUBBLE = 0.2
     SOFT_WALL_BUBBLE = 0.6
     SOFT_WALL_AVOIDANCE_PENALTY = 0.05
-    OPPONENT_BUBBLE = 0.3
+    OPPONENT_BUBBLE: float = 0.3
 
     # Car geometry along the raceline (positions are the ego's rear axle = its pose, and the
     # opponent's center = its prediction). Sim F1TENTH: length 0.58 m, wheelbase 0.33 m.
@@ -204,6 +218,32 @@ class MPPIConfig:
     D_NEAR = 0.58               # [m] behind it: W_D_NEAR within this gap (1 car length)
     MERGE_START = 0.58          # [m] past it: W_D_NEAR until this gap (1 car length) ...
     MERGE_END = 1.16            # [m] ... back to full at this gap (2 car lengths)
+
+    # ---- HOUSTON NIGHT options (2026-12-01). Every default = the behaviour the car ran. Set with the
+    # node parameter night_cfg (JSON), e.g. '{"WEIGHTING": "pct", "STEER_STD_KAPPA": 0.2}'.
+    # RACE-READY DEFAULTS (2026-12-02): WEIGHTING 'ess' + WEIGHT_PER_STEP False + STEER_NOISE_CORR 0.9 (= "P").
+    # The car's 2026-11-30 behaviour = OLD_BEHAVIOUR_CFG below (passed as night_cfg).
+    WEIGHTING: str = 'ess'         # 'minmax' (car 11-30), 'pct': (S-min)/(pct(S)-min), 'lam': exp(-(S-min)/WEIGHT_LAMBDA)
+    WEIGHT_PCT: float = 50.0       # percentile for 'pct'
+    WEIGHT_LAMBDA: float = 1.0     # temperature in cost units for 'lam'
+    WEIGHT_TOPK: int = 32          # 'topk': equal weights on the best k samples
+    WEIGHT_RANK_TAU: float = 16.0  # 'rank': weight = exp(-rank / tau)
+    WEIGHT_ESS: float = 50.0       # 'ess': temperature chosen each step so the ESS ~ this target
+    WEIGHT_PER_STEP: bool = False  # True (car 11-30): weights per horizon step from the cost-to-go; False: one weight per sample (total cost)
+    LAMBDA_KAPPA: float = 0.0      # per-step temperature x (1 + LAMBDA_KAPPA * |kappa_ref|)
+    STEER_STD_KAPPA: float = 0.0   # per-step steering std = U_STD[1] + STEER_STD_KAPPA * |kappa_ref| [rad per 1/m]
+    STEER_STD_MAX: float = 0.6     # cap on that std
+    STEER_MEAN_FF: float = 0.0     # 0..1: move the sampling mean toward atan(WB * kappa_ref)
+    STEER_NOISE_CORR: float = 0.9  # AR(1) correlation of the steering noise between steps (same marginal std); car 11-30: 0
+    N_STRUCT: int = 0              # replace this many samples by constant steering sequences over [-MAX, MAX]
+    ACCEL_NOISE_CORR: float = 0.0  # night 2: AR(1) correlation of the acceleration noise between steps
+    OPP_BODY: bool = False         # night 2: opponent distance from 3 points on the ego body (rear axle, middle, front)
+    OPP_BODY_R: float = 0.45       # contact radius for those points: ego half-width 0.16 + opponent half-length 0.29
+    STEER_GAIN_K: float = 0.0      # rollout yaw rate = v tan(d) / (WB (1 + K v^2)) (understeer, still kinematic)
+    AY_MAX: float = 0.0            # lateral-acceleration cost: AY_PENALTY * max(0, |a_y| - AY_MAX)^2 per step
+    AY_PENALTY: float = 0.0
+    REF_V0: str = 'measured'       # reference speed starts at: 'measured' (car) or 'min' = min(measured, raceline)
+    FRONT_WALL: float = 0.0        # > 0: also check the wall at this distance ahead of the rear axle [m]
     # (EGO_REAR_M, EGO_FRONT_M, OPP_HALF_M: defined above with the follow cap)
 
 def dynamics(x, u, cfg):
@@ -218,6 +258,8 @@ def dynamics(x, u, cfg):
     x_next = x[3] * jnp.cos(x[2])
     y_next = x[3] * jnp.sin(x[2])
     theta_next = (x[3]/wheelbase) * jnp.tan(u[1])
+    if cfg.STEER_GAIN_K > 0.0:   # HOUSTON NIGHT: speed-dependent steering gain (understeer)
+        theta_next = theta_next / (1.0 + cfg.STEER_GAIN_K * x[3] ** 2)
     v_next = u[0]
     
     return jnp.array([x_next,y_next,theta_next,v_next])
@@ -433,8 +475,13 @@ def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
                 cfg.CAR_RADIUS + cfg.WALL_BUBBLE - wall_distances,
                 0.0
                     )
-            
-            return clearance_violation ** 2 
+            out = clearance_violation ** 2
+            if cfg.FRONT_WALL > 0.0:   # HOUSTON NIGHT: also the front of the car
+                fx = X[1:, 0] + cfg.FRONT_WALL * jnp.cos(X[1:, 2])
+                fy = X[1:, 1] + cfg.FRONT_WALL * jnp.sin(X[1:, 2])
+                fd = wall_env.sample_wall_distance(jnp.stack([fx, fy], axis=1))
+                out = out + jnp.maximum(cfg.CAR_RADIUS + cfg.WALL_BUBBLE - fd, 0.0) ** 2
+            return out
 
     
     def opponent_avoidance(X, opponent_xy_0,opponent_xy_1,opponent_xy_2,cfg):
@@ -443,6 +490,15 @@ def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
         """
 
         ego_xy = X[1:, :2]
+        if cfg.OPP_BODY:   # night 2: the bumpers touch long before the rear axle gets within 0.46 m of the opponent
+            head = jnp.stack([jnp.cos(X[1:, 2]), jnp.sin(X[1:, 2])], axis=1)
+            pts = [ego_xy + head * off for off in (0.0, 0.21, 0.42)]
+            thr = cfg.OPP_BODY_R + cfg.OPPONENT_BUBBLE
+            total = jnp.zeros(ego_xy.shape[0])
+            for o in (opponent_xy_0, opponent_xy_1, opponent_xy_2):
+                dmin = jnp.min(jnp.stack([jnp.linalg.norm(q - o, axis=1) for q in pts]), axis=0)
+                total = total + jnp.maximum(thr - dmin, 0.0) ** 2
+            return total
 
         distances_0 = jnp.linalg.norm(
             ego_xy - opponent_xy_0,
@@ -554,6 +610,12 @@ def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
 
     progress_cost = -progress_around_track(X, ref) * cfg.PROGRESS_PENALTY / cfg.H
 
+    if cfg.AY_PENALTY > 0.0:   # HOUSTON NIGHT: kinematic lateral acceleration above AY_MAX
+        ay = X[:-1, 3] ** 2 * jnp.tan(U[:, 1]) / cfg.WB
+        if cfg.STEER_GAIN_K > 0.0:
+            ay = ay / (1.0 + cfg.STEER_GAIN_K * X[:-1, 3] ** 2)
+        progress_cost = progress_cost + cfg.AY_PENALTY * jnp.maximum(jnp.abs(ay) - cfg.AY_MAX, 0.0) ** 2
+
     cost_array = (
         track_cost
         + heading_cost
@@ -584,7 +646,7 @@ def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
 
 
 @partial(jax.jit, static_argnames=("cfg", "wall_env"))
-def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env, w_d):
+def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env, w_d, kappa_ref=None):
     """
     One MPPI update (README Section IV)
     :param key: JAX random key, a new one at every call
@@ -602,7 +664,28 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, w
     #         (jax.random.normal(key, shape)), clipped to the input bounds.
     #         Bonus: sample from a truncated distribution instead of clipping
     
-    noise_samples= jax.random.normal(key,shape=(cfg.T,cfg.H,cfg.NU)) * jnp.array(cfg.U_STD)
+    if kappa_ref is None:
+        kappa_ref = jnp.zeros(cfg.H, dtype=jnp.float32)
+    akap = jnp.abs(kappa_ref)
+    if cfg.STEER_STD_KAPPA > 0.0 or cfg.STEER_NOISE_CORR > 0.0 or cfg.ACCEL_NOISE_CORR > 0.0:   # HOUSTON NIGHT sampler options
+        unit = jax.random.normal(key, shape=(cfg.T, cfg.H, cfg.NU))
+        def _ar1(r):   # AR(1) along the horizon: x_k = r x_(k-1) + sqrt(1-r^2) e_k (same marginal std)
+            kk = np.arange(cfg.H)
+            M = np.where(kk[:, None] >= kk[None, :], r ** (kk[:, None] - kk[None, :]).clip(0), 0.0) * np.sqrt(1 - r * r)
+            M[:, 0] = r ** kk
+            return jnp.asarray(M.T, dtype=jnp.float32)
+        if cfg.STEER_NOISE_CORR > 0.0:
+            unit = unit.at[:, :, 1].set(unit[:, :, 1] @ _ar1(cfg.STEER_NOISE_CORR))
+        if cfg.ACCEL_NOISE_CORR > 0.0:
+            unit = unit.at[:, :, 0].set(unit[:, :, 0] @ _ar1(cfg.ACCEL_NOISE_CORR))
+        std_steer = jnp.minimum(cfg.U_STD[1] + cfg.STEER_STD_KAPPA * akap, cfg.STEER_STD_MAX)
+        std = jnp.stack([jnp.full(cfg.H, cfg.U_STD[0]), std_steer], axis=1)        # (H, 2)
+        noise_samples = unit * std[None]
+    else:
+        noise_samples= jax.random.normal(key,shape=(cfg.T,cfg.H,cfg.NU)) * jnp.array(cfg.U_STD)
+    if cfg.STEER_MEAN_FF > 0.0:     # HOUSTON NIGHT: sampling mean toward the raceline feed-forward steer
+        ff = jnp.clip(jnp.arctan(cfg.WB * kappa_ref), -cfg.MAX_STEER, cfg.MAX_STEER)
+        U = U.at[:, 1].set((1.0 - cfg.STEER_MEAN_FF) * U[:, 1] + cfg.STEER_MEAN_FF * ff)
 
     """ Set samples"""
 
@@ -610,6 +693,11 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, w
     U_max = jnp.array([cfg.MAX_ACCEL,cfg.MAX_STEER])
 
     sampled_controls = jnp.clip(U[None, :, :] + noise_samples,jnp.array(U_min),jnp.array(U_max))
+    if cfg.N_STRUCT > 0:   # HOUSTON NIGHT: constant-steering samples (accel = the mean's)
+        st_const = jnp.linspace(-cfg.MAX_STEER, cfg.MAX_STEER, cfg.N_STRUCT)
+        struct = jnp.stack([jnp.broadcast_to(U[None, :, 0], (cfg.N_STRUCT, cfg.H)),
+                            jnp.broadcast_to(st_const[:, None], (cfg.N_STRUCT, cfg.H))], axis=2)
+        sampled_controls = sampled_controls.at[:cfg.N_STRUCT].set(struct)
     # TODO 2. Simulate: roll out all T sequences from x0
 
     all_trajectories = rollout(x0, sampled_controls, cfg)
@@ -628,8 +716,37 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, w
     #         samples, (S - min) / (max - min + 1e-6), then take its softmax
     #         over the samples, w[:, t] = softmax(-S[:, t] / cfg.LAMBDA)
 
-    normalized = (cost_to_go-jnp.min(cost_to_go,axis=0))/ (jnp.max(cost_to_go,axis=0)-jnp.min(cost_to_go,axis=0)+1e-6)
-    weights = jax.nn.softmax(-normalized / cfg.LAMBDA, axis=0)
+    lam_t = cfg.LAMBDA * (1.0 + cfg.LAMBDA_KAPPA * akap)            # (H,) = LAMBDA unless LAMBDA_KAPPA
+    if not cfg.WEIGHT_PER_STEP:     # HOUSTON NIGHT: one weight per sample = standard MPPI
+        cost_to_go = jnp.broadcast_to(cost_to_go[:, :1], cost_to_go.shape)
+    cmin = jnp.min(cost_to_go, axis=0)
+    if cfg.WEIGHTING == 'pct':      # HOUSTON NIGHT: robust to a few very expensive (wall) samples
+        q = jnp.percentile(cost_to_go, cfg.WEIGHT_PCT, axis=0)
+        normalized = jnp.clip((cost_to_go - cmin) / (q - cmin + 1e-6), 0.0, 50.0)
+        weights = jax.nn.softmax(-normalized / lam_t[None, :], axis=0)
+    elif cfg.WEIGHTING == 'lam':    # HOUSTON NIGHT: standard MPPI temperature in cost units
+        weights = jax.nn.softmax(-(cost_to_go - cmin) / (cfg.WEIGHT_LAMBDA * (1.0 + cfg.LAMBDA_KAPPA * akap))[None, :], axis=0)
+    elif cfg.WEIGHTING in ('topk', 'rank'):   # HOUSTON NIGHT: rank-based (immune to outliers and cost scale)
+        rank = jnp.argsort(jnp.argsort(cost_to_go, axis=0), axis=0).astype(jnp.float32)   # 0 = best
+        if cfg.WEIGHTING == 'topk':
+            w = (rank < cfg.WEIGHT_TOPK).astype(jnp.float32)
+        else:
+            w = jnp.exp(-rank / cfg.WEIGHT_RANK_TAU)
+        weights = w / jnp.sum(w, axis=0, keepdims=True)
+    elif cfg.WEIGHTING == 'ess':    # HOUSTON NIGHT: temperature per step from a bisection on log(lambda) -> ESS target
+        dz = cost_to_go - cmin
+        def ess_of(loglam):
+            w = jax.nn.softmax(-dz / jnp.exp(loglam)[None, :], axis=0)
+            return 1.0 / jnp.sum(w ** 2, axis=0)
+        lo = jnp.full(cfg.H, -8.0); hi = jnp.full(cfg.H, 8.0)
+        def body(_, lh):
+            lo, hi = lh; mid = 0.5 * (lo + hi); e = ess_of(mid)
+            return (jnp.where(e < cfg.WEIGHT_ESS, mid, lo), jnp.where(e < cfg.WEIGHT_ESS, hi, mid))
+        lo, hi = jax.lax.fori_loop(0, 24, body, (lo, hi))
+        weights = jax.nn.softmax(-dz / jnp.exp(0.5 * (lo + hi))[None, :], axis=0)
+    else:                           # 'minmax': as the car ran
+        normalized = (cost_to_go-jnp.min(cost_to_go,axis=0))/ (jnp.max(cost_to_go,axis=0)-jnp.min(cost_to_go,axis=0)+1e-6)
+        weights = jax.nn.softmax(-normalized / lam_t[None, :], axis=0)
     
 
     # TODO 5. Update: U_new[t] = sum over the samples k of w[k, t] * u_k[t]
@@ -637,7 +754,7 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, w
     # --------------------------------------------------------
     update = jnp.sum(weights[:, :, None] * sampled_controls, axis=0)
 
-    return update, all_trajectories, cost_to_go[:, 0], sampled_controls
+    return update, all_trajectories, cost_to_go[:, 0], sampled_controls, 1.0 / jnp.sum(weights[:, 0] ** 2)
 
 
 # ---- debug output (publish_debug:=true; read by tools/run_recorder.py) --------------------
@@ -666,7 +783,30 @@ STATS_FIELDS = (
     'opp_gap_m',            # gap to the opponent that set w_d (step 9; NaN = none)
     'frenet_d_err_max',     # chosen plan: largest |cheap d - exact d| over the horizon [m]
     'frenet_lag_err_max',   # ... and |cheap lag - exact lag| [m] (exact = projection on the reference)
+    # HOUSTON NIGHT
+    'ess_used',             # ESS of the weights mppi_step really used (step 0)
+    'kappa1',               # |raceline curvature| at reference point 1 [1/m]
+    'kappa_max_h',          # max |curvature| over the reference horizon
+    'ay_plan_max',          # max kinematic lateral acceleration of the chosen plan [m/s^2]
 )
+
+
+def _mpc_smooth_impl(x0, U, u_prev, cfg, w_x, w_u, w_du_a, w_du_s):
+    H, NU = cfg.H, cfg.NU
+    flat = U.reshape(-1)
+    def pos(f):
+        return simulate(x0, f.reshape(H, NU), cfg)[1:, :2].reshape(-1)
+    J = jax.jacfwd(pos)(flat)                                   # (2H, H*NU)
+    D = jnp.kron(jnp.eye(H) - jnp.eye(H, k=-1), jnp.eye(NU))   # row block 0 = u_0 (compared with u_prev)
+    Wk = jnp.kron(jnp.eye(H), jnp.diag(jnp.array([w_du_a, w_du_s], dtype=jnp.float32)))
+    e = jnp.concatenate([u_prev, jnp.zeros((H - 1) * NU, dtype=jnp.float32)])
+    A = w_x * (J.T @ J) + w_u * jnp.eye(H * NU) + D.T @ Wk @ D
+    b = -D.T @ Wk @ (D @ flat - e)
+    Us = (flat + jnp.linalg.solve(A, b)).reshape(H, NU)
+    return jnp.clip(Us, jnp.array([cfg.MIN_ACCEL, -cfg.MAX_STEER]), jnp.array([cfg.MAX_ACCEL, cfg.MAX_STEER]))
+
+
+mpc_smooth = jax.jit(_mpc_smooth_impl, static_argnames=("cfg",))
 
 
 def strong(a):
@@ -1034,7 +1174,11 @@ class MPPI(Node):
         self.last_snapshot_time = 0.0
         self.snapshot_busy = False
 
-        self.snapshot_dir = os.path.join(os.path.expanduser("~/roboracer_ws/src/RoboRacer"),"mppi_debug")
+        # <repo>/mppi_debug, found from this file's real path (the installed script is a
+        # symlink to src/), so it works in any workspace, not one hardcoded home path.
+        self.snapshot_dir = os.path.join(
+            os.path.dirname(os.path.realpath(__file__)), "..", "..", "mppi_debug")
+        self.snapshot_dir = os.path.normpath(self.snapshot_dir)
 
         os.makedirs(self.snapshot_dir, exist_ok=True)
 
@@ -1102,6 +1246,7 @@ class MPPI(Node):
             self.ref_y = self.waypoints[:, 2].copy()
             self.ref_yaw = self.waypoints[:, 3].copy()
             self.ref_v = self.waypoints[:, 5].copy()
+            self.ref_kappa = self.waypoints[:, 4].copy()   # HOUSTON NIGHT
 
         else:
 
@@ -1115,6 +1260,9 @@ class MPPI(Node):
             self.ref_y = self.waypoints[:, 1].copy()
             self.ref_yaw = self.waypoints[:, 2].copy()
             self.ref_v = self.waypoints[:, 3].copy()
+            _dyaw = np.angle(np.exp(1j * np.diff(self.ref_yaw, append=self.ref_yaw[0])))   # HOUSTON NIGHT
+            _ds = np.hypot(np.diff(self.ref_x, append=self.ref_x[0]), np.diff(self.ref_y, append=self.ref_y[0]))
+            self.ref_kappa = _dyaw / np.maximum(_ds, 1e-6)
        
 
         # arc length along the raceline (closed), for gaps to opponents (follow cap, d-weight ramp)
@@ -1129,6 +1277,28 @@ class MPPI(Node):
 
         self.take_snapshots = False
         self.config = MPPIConfig()
+        # HOUSTON NIGHT: config overrides (JSON), node-only options start with NODE_
+        self.declare_parameter('night_cfg', '')
+        _night = json.loads(self.get_parameter('night_cfg').value or '{}')
+        self.night_node = {**NODE_DEFAULTS, **{k: v for k, v in _night.items() if k.startswith('NODE_')}}
+        _ov = {k: (tuple(v) if isinstance(v, list) else v) for k, v in _night.items() if not k.startswith('NODE_')}
+        if _ov:
+            import dataclasses as _dc
+            self.config = _dc.replace(self.config, **_ov)
+        # RACE-READY: max_steer / max_speed node parameters (launch args), override the config when > 0
+        self.declare_parameter('max_steer', 0.0, ParameterDescriptor(dynamic_typing=True))
+        self.declare_parameter('max_speed', 0.0, ParameterDescriptor(dynamic_typing=True))
+        _ms = float(self.get_parameter('max_steer').value)
+        _mv = float(self.get_parameter('max_speed').value)
+        import dataclasses as _dc
+        if _ms > 0.0:
+            self.config = _dc.replace(self.config, MAX_STEER=_ms, MIN_STEER=-_ms)
+        if _mv > 0.0:
+            self.config = _dc.replace(self.config, MAX_SPEED=_mv)
+        self.get_logger().info(f'HOUSTON NIGHT overrides: {_ov} node: {self.night_node} '
+                               f'| MAX_STEER {self.config.MAX_STEER} MAX_SPEED {self.config.MAX_SPEED} WEIGHTING {self.config.WEIGHTING} '
+                               f'PER_STEP {self.config.WEIGHT_PER_STEP} CORR {self.config.STEER_NOISE_CORR}')
+        self.last_ess_used = float('nan'); self.last_kappa_ref = np.zeros(self.config.H, dtype=np.float32)
         self.U = jnp.zeros((self.config.H, self.config.NU))  # mean control sequence
         self.key = jax.random.PRNGKey(0)
         self.opponent_xy_0 = jnp.full((self.config.H, 2),1000.0, dtype=jnp.float32)  # float32, not weakly typed: else mppi_step recompiles (~1-2 s, no /drive) when the first opponent appears
@@ -1157,7 +1327,8 @@ class MPPI(Node):
             self.opponent_xy_1,
             self.opponent_xy_2,
             self.wall_env,
-            self.w_d_full
+            self.w_d_full,
+            jnp.zeros(self.config.H, dtype=jnp.float32)   # HOUSTON NIGHT: same signature as the real calls
         )
 
         if self.publish_debug:
@@ -1218,7 +1389,10 @@ class MPPI(Node):
                float(np.min(wall_distances)), *opp_min, *active, self.last_stats_ms,
                self.last_follow_cap,
                terms['TrackD'], terms['TrackLag'], float(self.last_w_d), self.last_opp_gap,
-               *frenet_cheap_vs_exact(np.asarray(selected), np.asarray(ref_path))]
+               *frenet_cheap_vs_exact(np.asarray(selected), np.asarray(ref_path)),
+               float(self.last_ess_used), float(abs(self.last_kappa_ref[0])),
+               float(np.max(np.abs(self.last_kappa_ref))),
+               float(np.max(np.abs(np.asarray(selected)[:-1, 3] ** 2 * np.tan(np.asarray(self.U)[:, 1]) / cfg.WB)))]
         assert len(row) == len(STATS_FIELDS)
         self.stats_pub_.publish(Float32MultiArray(data=[float(v) for v in row]))
         self.last_stats_ms = (time.perf_counter() - t_stats) * 1e3
@@ -1392,13 +1566,14 @@ class MPPI(Node):
                 best_w, best_gap = min(w, best_w), signed_gap
         return best_w, best_gap
 
-    def publish_drive(self, speed, steering):
+    def publish_drive(self, speed, steering, model_steer=None):
         msg = AckermannDriveStamped()
         msg.drive.speed = float(speed)
         msg.drive.steering_angle = float(steering)
         self.drive_pub_.publish(msg)
-        # every command the car actually got, for predict_delay
-        self.cmd_hist.append((time.monotonic(), float(speed), float(steering)))
+        # every command the car actually got, for predict_delay (the model's steer if post-mapped)
+        self.cmd_hist.append((time.monotonic(), float(speed),
+                              float(steering if model_steer is None else model_steer)))
 
     def predict_delay(self, x, y, yaw, v, now):
         """Move the measured state forward by delay_comp seconds (kinematic bicycle, speed
@@ -1469,9 +1644,13 @@ class MPPI(Node):
         # FRENET_PLAN A-T3 fix: the follow cap (MAX_SPEED when no opponent is close ahead)
         v_cap = self.follow_cap(np.asarray(vehicle_state[:2]), float(v_meas))
         self.last_follow_cap = v_cap
+        _x_ref = vehicle_state
+        if self.config.REF_V0 == 'min':   # HOUSTON NIGHT: never start the reference above the raceline speed
+            _i0 = int(np.argmin((self.ref_x - float(vehicle_state[0])) ** 2 + (self.ref_y - float(vehicle_state[1])) ** 2))
+            _x_ref = vehicle_state.at[3].set(jnp.minimum(vehicle_state[3], min(float(self.ref_v[_i0]), v_cap)))
         ref_path = np.asarray(
         self.calc_ref_trajectory(
-            vehicle_state,
+            _x_ref,
             self.ref_x,
             self.ref_y,
             self.ref_yaw,
@@ -1531,8 +1710,13 @@ class MPPI(Node):
 
         # TODO: run MPPI, keep the new mean control sequence in self.U
 
+        # HOUSTON NIGHT: raceline curvature at reference points 1..H
+        _rp = np.asarray(ref_path)[1:, :2]
+        _ik = np.argmin((self.ref_x[None, :] - _rp[:, 0:1]) ** 2 + (self.ref_y[None, :] - _rp[:, 1:2]) ** 2, axis=1)
+        self.last_kappa_ref = self.ref_kappa[_ik].astype(np.float32)
+        kappa_ref = jnp.asarray(self.last_kappa_ref, dtype=jnp.float32)
         t_mppi = time.perf_counter()
-        self.U, sampled_paths, sampled_costs, sampled_controls = mppi_step(
+        self.U, sampled_paths, sampled_costs, sampled_controls, _ess = mppi_step(
             subkey,
             self.U,
             vehicle_state,
@@ -1542,8 +1726,10 @@ class MPPI(Node):
             opponent_xy_1,
             opponent_xy_2,
             self.wall_env,
-            self.last_w_d
+            self.last_w_d,
+            kappa_ref
         )
+        self.last_ess_used = _ess
         if self.publish_debug:
             jax.block_until_ready(self.U)     # JAX runs asynchronously: wait, then time it
         mppi_ms = (time.perf_counter() - t_mppi) * 1e3
@@ -1680,6 +1866,14 @@ class MPPI(Node):
     
 
         steer_output = self.U[0,1]
+        _ms = self.night_node.get('NODE_MPC_SMOOTH')    # night 2: [w_x, w_u, w_du_accel, w_du_steer] or None
+        if _ms:
+            _up = getattr(self, 'mpc_u_prev', None)
+            _up = self.U[0] if _up is None else _up
+            _Us = mpc_smooth(vehicle_state, self.U, jnp.asarray(_up, dtype=jnp.float32), self.config,
+                             *[jnp.float32(w) for w in _ms])
+            steer_output = _Us[0, 1]
+            self.mpc_u_prev = _Us[0]
         
         speed_output = jnp.clip(
             vehicle_state[3] + self.U[0, 0] * self.config.DT,
@@ -1687,7 +1881,41 @@ class MPPI(Node):
             self.config.MAX_SPEED
         )
 
-        self.publish_drive(speed_output, steer_output)
+        _kla = int(self.night_node.get('NODE_SPEED_LOOKAHEAD', 1))
+        if _kla > 1:   # night 2: send the plan's speed k steps ahead (the step-1 speed asks for only 0.1 s of accel)
+            speed_output = float(np.clip(np.asarray(selected_trajectory)[min(_kla, self.config.H), 3],
+                                         self.config.MIN_SPEED, self.config.MAX_SPEED))
+        _vmin = float(self.night_node.get('NODE_MIN_START_SPEED', 0.0))
+        if _vmin > 0.0 and float(v_meas) < 0.3 and float(speed_output) > 0.05:
+            # HOUSTON NIGHT: get past the motor deadband, but only when MPPI's own plan intends to move off
+            # (planned speed > 0.5 m/s within 0.3 s) and no opponent is predicted close ahead (night 2 fix:
+            # without this guard the kick nudged a stopped car 43 times).
+            _sel = np.asarray(selected_trajectory)
+            _plan_v = float(np.max(_sel[1:min(4, len(_sel)), 3]))
+            _cx, _cy, _cyaw = float(vehicle_state[0]), float(vehicle_state[1]), float(vehicle_state[2])
+            _blocked = False
+            for _o in (opponent_xy_0, opponent_xy_1, opponent_xy_2):
+                _p = np.asarray(_o)[0]
+                if abs(_p[0]) < 900.0:
+                    _dx, _dy = _p[0] - _cx, _p[1] - _cy
+                    if _dx * np.cos(_cyaw) + _dy * np.sin(_cyaw) > -0.2 and np.hypot(_dx, _dy) < 1.3:
+                        _blocked = True
+            if _plan_v > 0.5 and not _blocked:
+                speed_output = max(float(speed_output), _vmin)
+        _K = float(self.night_node.get('NODE_STEER_POSTMAP_K', 0.0))
+        _tab = self.night_node.get('NODE_STEER_POSTMAP_TABLE')   # [[v, gain], ...]: measured yaw gain vs speed
+        if _K > 0.0 or _tab:   # HOUSTON NIGHT: command map outside the model (understeer compensation)
+            _v = float(vehicle_state[3])
+            if _tab:
+                _g = float(np.interp(_v, [r[0] for r in _tab], [r[1] for r in _tab]))
+            else:
+                _g = 1.0 / (1.0 + _K * _v * _v)
+            _sent = float(np.clip(np.arctan(np.tan(float(steer_output)) / max(_g, 0.3)),
+                                  -self.config.MAX_STEER, self.config.MAX_STEER))
+            self.publish_drive(speed_output, _sent, model_steer=float(steer_output))
+            steer_output = _sent
+        else:
+            self.publish_drive(speed_output, steer_output)
 
         if self.publish_debug:
             self.publish_stats(

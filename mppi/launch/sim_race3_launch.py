@@ -1,0 +1,32 @@
+"""HOUSTON NIGHT: the car's race3 setup in the sim (sim topics: pose = rear axle, detector 0.275).
+    ros2 launch mppi sim_race3_launch.py night_cfg:='{"WEIGHTING": "pct"}' delay_comp:=0.2
+"""
+import os
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, TimerAction
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+
+def generate_launch_description():
+    bringup_share = get_package_share_directory('mppi_bringup')
+    map_yaml = os.path.join(bringup_share, 'maps', 'race3.yaml')
+    raceline_arg = DeclareLaunchArgument('raceline', default_value='race3/race3_raceline.csv')
+    night_arg = DeclareLaunchArgument('night_cfg', default_value='{}')
+    delay_arg = DeclareLaunchArgument('delay_comp', default_value='0.2')
+    csv_path = PathJoinSubstitution([bringup_share, 'waypoints', LaunchConfiguration('raceline')])
+    detector = Node(package='mppi', executable='opponent_lidar_detector_node_4_car',
+                    name='opponent_lidar_detector', output='screen',
+                    parameters=[{'laser_x_offset': 0.275, 'max_cluster_points': 600,
+                                 'waypoint_path': csv_path, 'waypoint_path_absolute': True}])
+    predictor = Node(package='mppi', executable='opponent_predictor_node.py', name='opponent_predictor',
+                     output='screen', parameters=[{'waypoint_path': csv_path, 'waypoint_path_absolute': True}])
+    mppi = Node(package='mppi', executable='mppi_node.py', name='mppi_node', output='screen',
+                parameters=[{'track': 'race3', 'wall_map_yaml': map_yaml, 'waypoint_path': csv_path,
+                             'pose_offset': 0.0,
+                             'delay_comp': ParameterValue(LaunchConfiguration('delay_comp'), value_type=float),
+                             'night_cfg': ParameterValue(LaunchConfiguration('night_cfg'), value_type=str)}])
+    return LaunchDescription([raceline_arg, night_arg, delay_arg, detector, predictor,
+                              TimerAction(period=3.0, actions=[mppi])])

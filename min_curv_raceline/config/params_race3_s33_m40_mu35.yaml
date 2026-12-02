@@ -1,0 +1,26 @@
+track_csv: /home/roboracer/houston_night/min_curv_raceline/config/race3_refline.csv
+output_dir: /home/roboracer/houston_night/min_curv_raceline/racelines
+output_name: race3_s33_m40_mu35
+waypoints_dir: /home/roboracer/houston_night/min_curv_raceline/racelines
+write_mpc_csv: false
+lev_blocked_csv: /home/roboracer/houston_night/ws/src/RoboRacer/mppi_bringup/waypoints/race3/race3_s33_m40_mu35.csv
+map_yaml: /home/roboracer/houston_night/ws/src/RoboRacer/mppi_bringup/maps/race3.yaml
+vehicle:
+  width: 0.31
+  wheelbase: 0.324
+  max_steer: 0.33
+  safety_margin: 0.4
+limits:
+  mu: 0.35
+  g: 9.81
+  a_x_max: 3.2
+  a_brake_max: 3.0
+  v_max: 3.0
+discretization:
+  ds_opt: 0.3
+  ds_out: 0.1
+  smoothing_sigma: 0.06
+optimizer:
+  max_iters: 10
+  tol: 0.005
+  clearance_repairs: 5
