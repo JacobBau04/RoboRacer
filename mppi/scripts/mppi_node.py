@@ -56,7 +56,7 @@ Every ego_racecar/odom message:
     - roll forward all trajectories
     - compute the cost at each of the 20 steps;
     - compute the cost-to-go;
-    - per step, scale the costs to 0-1 and softmax with λ = 0.05;
+    - per step, scale the costs to 0-1 and softmax with 1. (Fixed)
     - take the weighted average as the new plan.
 
     - REFERENCE (REF_MODE 'reachable' -> calc_reachable_ref_trajectory in mppi_utils.py), 21 points:
@@ -139,7 +139,7 @@ class MPPIConfig:
     MIN_ACCEL: float = -3.0  # minimum acceleration [m/ss]
     MAX_ACCEL: float = 3.2  # maximum acceleration [m/ss] (FRENET_PLAN A-T3: = the raceline's a_x 3.2, measured on the car; was 3.0)
     MIN_SPEED: float = 0.0  # minimum speed [m/s]
-    MAX_SPEED: float = 3.0  # maximum speed [m/s] (FRENET_PLAN A-T3: = the raceline's v_max 8.0, so its speed profile is used; was 2.5 = car first run)
+    MAX_SPEED: float = 6.0  # maximum speed [m/s] (FRENET_PLAN A-T3: = the raceline's v_max 8.0, so its speed profile is used; was 2.5 = car first run)
     # Reference speed along the raceline. 'reachable': starts at the car's measured speed, changes by at
     # most MAX_ACCEL / MIN_ACCEL, capped at MAX_SPEED (calc_reachable_ref_trajectory). 'time': the
     # waypoints' own speed (the original; 4.1-7.6 m/s on lev_blocked, so following a car looked expensive
@@ -180,8 +180,6 @@ class MPPIConfig:
     # Clearance
     CAR_RADIUS = 0.16
     WALL_BUBBLE = 0.2
-    SOFT_WALL_BUBBLE = 0.6
-    SOFT_WALL_AVOIDANCE_PENALTY = 0.05
     OPPONENT_BUBBLE = 0.3
 
     # Car geometry along the raceline (positions are the ego's rear axle = its pose, and the
@@ -1672,9 +1670,7 @@ class MPPI(Node):
         msg = Float32MultiArray()
         msg.data = wall_distances.tolist()
 
-        self.wall_distance_pub_.publish(msg)
-
-        ego_xy = np.asarray(selected_trajectory[1:, :2])        
+        self.wall_distance_pub_.publish(msg)     
 
         path_msg = Path()
         path_msg.header.stamp = self.get_clock().now().to_msg()
@@ -1779,7 +1775,7 @@ RACE 3
 1. Validate basic obstacle avoidance with arclength progress - DONE
 2. Grab cedric's opponent locator code and opponent predictor code - DONE
 3. Implement Cedric's v1 opponent passing code with just bubble cost - DONE
-4. Need to adjust all of this code to be able to deal with multiple cars - TODO
+4. Need to adjust all of this code to be able to deal with multiple cars - DONE
 --------------------------------------------------------------------------------------
 
 PROJECT EXTENSION
@@ -1793,6 +1789,4 @@ PROJECT EXTENSION
 6. Bias MPPI samples based on opponent trajectory using saved last opponent trajectory. Start with generating
 MPPI samples and then for every future car state. Look at previous calculate opponent trajectorie(s) and then bias
 our MPPI sampling to avoid. 
-
-7. RL Passing Decision (maybe)
 """
