@@ -110,6 +110,11 @@ install(DIRECTORY launch
   DESTINATION share/${PROJECT_NAME}
 )
 
+# Install config files (mppi_params.yaml: MPPI parameters, read by mppi_node via config_file)
+install(DIRECTORY config
+  DESTINATION share/${PROJECT_NAME}
+)
+
 # Install waypoint files
 install(DIRECTORY waypoints
   DESTINATION share/${PROJECT_NAME}

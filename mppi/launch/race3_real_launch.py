@@ -6,6 +6,7 @@ Start these first, each in its own terminal:
 then:
     ros2 launch mppi race3_real_launch.py
     ros2 launch mppi race3_real_launch.py raceline:=race3/<other>.csv
+    ros2 launch mppi race3_real_launch.py config:=/abs/path/my_params.yaml   # default: mppi/config/mppi_params.yaml
 With the run recorder: race3_real_debug_launch.py (includes this file).
 
 Same nodes as sim_lev_blocked_launch.py; what differs on the car:
@@ -51,6 +52,9 @@ def generate_launch_description():
         description='raceline CSV relative to mppi_bringup/waypoints, ";" format '
                     '(s; x; y; psi; kappa; vx; ax ...), psi in ROS convention: what '
                     'min_curv_raceline writes to racelines/full_racelines/<name>_raceline.csv')
+    config_arg = DeclareLaunchArgument(
+        'config', default_value=PathJoinSubstitution([get_package_share_directory('mppi'), 'config', 'mppi_params.yaml']),
+        description='MPPI parameter file (YAML, see mppi/config/mppi_params.yaml)')
     map_yaml = PathJoinSubstitution([bringup_share, 'maps', [LaunchConfiguration('map'), '.yaml']])
     # MPPI, the detector and the predictor all read the same raceline file
     ms, vm = LaunchConfiguration('max_steer'), LaunchConfiguration('v_max')
@@ -98,6 +102,7 @@ def generate_launch_description():
             'max_steer': ParameterValue(LaunchConfiguration('max_steer'), value_type=float),
             'max_speed': ParameterValue(max_speed, value_type=float),
             'night_cfg': ParameterValue(LaunchConfiguration('night_cfg'), value_type=str),
+            'config_file': LaunchConfiguration('config'),
         }],
         # mppi_node hard-codes the sim's topic
         remappings=[('/ego_racecar/odom', PF_POSE)],
@@ -109,6 +114,7 @@ def generate_launch_description():
         v_max_arg,
         night_arg,
         raceline_arg,
+        config_arg,
         opponent_detector,
         opponent_predictor,
         TimerAction(period=3.0, actions=[mppi_controller]),

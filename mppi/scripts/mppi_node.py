@@ -145,7 +145,7 @@ class MPPIConfig:
     MIN_ACCEL: float = -3.0  # minimum acceleration [m/ss]
     MAX_ACCEL: float = 3.2  # maximum acceleration [m/ss] (FRENET_PLAN A-T3: = the raceline's a_x 3.2, measured on the car; was 3.0)
     MIN_SPEED: float = 0.0  # minimum speed [m/s]
-    MAX_SPEED: float = 3.0  # maximum speed [m/s] (FRENET_PLAN A-T3: = the raceline's v_max 8.0, so its speed profile is used; was 2.5 = car first run)
+    MAX_SPEED: float = 6.0  # maximum speed [m/s] (FRENET_PLAN A-T3: = the raceline's v_max 8.0, so its speed profile is used; was 2.5 = car first run)
     # Reference speed along the raceline. 'reachable': starts at the car's measured speed, changes by at
     # most MAX_ACCEL / MIN_ACCEL, capped at MAX_SPEED (calc_reachable_ref_trajectory). 'time': the
     # waypoints' own speed (the original; 4.1-7.6 m/s on lev_blocked, so following a car looked expensive
@@ -1277,10 +1277,29 @@ class MPPI(Node):
 
         self.take_snapshots = False
         self.config = MPPIConfig()
+        # CONFIG FILE (2026-12-02): node parameter config_file = YAML with 'mppi_config' (MPPIConfig names) and
+        # 'node_options' (NODE_ names). Its values replace the code defaults; night_cfg, max_steer, max_speed still win.
+        self.declare_parameter('config_file', '')
+        _cfg_path = self.get_parameter('config_file').value
+        _file_cfg, _file_node = {}, {}
+        if _cfg_path:
+            import yaml
+            import dataclasses as _dc
+            with open(_cfg_path) as _f:
+                _file = yaml.safe_load(_f) or {}
+            _file_cfg = _file.get('mppi_config') or {}
+            _file_node = _file.get('node_options') or {}
+            _bad = [k for k in _file_cfg if not hasattr(self.config, k)] + [k for k in _file_node if not k.startswith('NODE_')]
+            if _bad:
+                raise ValueError(f'config_file {_cfg_path}: unknown names {_bad}')
+            _fields = {f.name for f in _dc.fields(MPPIConfig)}
+            self.config = _dc.replace(self.config, **{k: (tuple(v) if isinstance(v, list) else v)
+                                                      for k, v in _file_cfg.items() if k in _fields})
+            self.get_logger().info(f'config file: {_cfg_path}')
         # HOUSTON NIGHT: config overrides (JSON), node-only options start with NODE_
         self.declare_parameter('night_cfg', '')
         _night = json.loads(self.get_parameter('night_cfg').value or '{}')
-        self.night_node = {**NODE_DEFAULTS, **{k: v for k, v in _night.items() if k.startswith('NODE_')}}
+        self.night_node = {**NODE_DEFAULTS, **_file_node, **{k: v for k, v in _night.items() if k.startswith('NODE_')}}
         _ov = {k: (tuple(v) if isinstance(v, list) else v) for k, v in _night.items() if not k.startswith('NODE_')}
         if _ov:
             import dataclasses as _dc
@@ -1295,6 +1314,11 @@ class MPPI(Node):
             self.config = _dc.replace(self.config, MAX_STEER=_ms, MIN_STEER=-_ms)
         if _mv > 0.0:
             self.config = _dc.replace(self.config, MAX_SPEED=_mv)
+        # CONFIG FILE: the MPPIConfig names that are plain class constants (no type annotation, so not dataclass
+        # fields that replace() can set). Set last, because replace() above would drop them.
+        for _k, _v in _file_cfg.items():
+            if _k not in {f.name for f in _dc.fields(MPPIConfig)}:
+                object.__setattr__(self.config, _k, _v)
         self.get_logger().info(f'HOUSTON NIGHT overrides: {_ov} node: {self.night_node} '
                                f'| MAX_STEER {self.config.MAX_STEER} MAX_SPEED {self.config.MAX_SPEED} WEIGHTING {self.config.WEIGHTING} '
                                f'PER_STEP {self.config.WEIGHT_PER_STEP} CORR {self.config.STEER_NOISE_CORR}')
