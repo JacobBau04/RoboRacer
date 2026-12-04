@@ -33,7 +33,8 @@ def generate_launch_description():
                                  'beam_time_offset': ParameterValue(LaunchConfiguration('beam_time_offset'), value_type=float),
                                  'waypoint_path': csv_path, 'waypoint_path_absolute': True}])
     predictor = Node(package='mppi', executable='opponent_predictor_node.py', name='opponent_predictor',
-                     output='screen', parameters=[{'waypoint_path': csv_path, 'waypoint_path_absolute': True}])
+                     output='screen', parameters=[{'waypoint_path': csv_path, 'waypoint_path_absolute': True,
+                                                   'config_file': LaunchConfiguration('config')}])  # CHANGES_12_4.md
     mppi = Node(package='mppi', executable='mppi_node.py', name='mppi_node', output='screen',
                 parameters=[{'track': 'race3', 'wall_map_yaml': map_yaml, 'waypoint_path': csv_path,
                              'pose_offset': 0.0,

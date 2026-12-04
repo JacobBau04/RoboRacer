@@ -264,7 +264,7 @@ private:
 
     require_static_map_ = declareOrGetBool("require_static_map", true);
     occupied_threshold_ = std::clamp(static_cast<int>(declareOrGetInt("occupied_threshold", 50)), 0, 100);
-    wall_inflation_radius_ = std::max(0.0, declareOrGetDouble("wall_inflation_radius", 0.24));
+    wall_inflation_radius_ = std::max(0.0, declareOrGetDouble("wall_inflation_radius", 0.14));
     treat_unknown_as_static_ = declareOrGetBool("treat_unknown_as_static", true);
 
     cluster_tolerance_ = std::max(0.01, declareOrGetDouble("cluster_tolerance", 0.18));
