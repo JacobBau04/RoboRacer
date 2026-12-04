@@ -246,6 +246,25 @@ class MPPIConfig:
     FRONT_WALL: float = 0.0        # > 0: also check the wall at this distance ahead of the rear axle [m]
     # (EGO_REAR_M, EGO_FRONT_M, OPP_HALF_M: defined above with the follow cap)
 
+    # ---- DYNAMICS MODEL (2026-12-03). 'kinematic' = the bicycle model above (default, unchanged behaviour);
+    # 'st' = dynamic single-track model with linear tyres that saturate at mu * load (CommonRoad ST, see
+    # dynamics_st). MPPI's state stays [x, y, yaw, v] (rear axle); the ST model carries yaw rate and slip
+    # angle internally. Defaults fitted to the 2026-11-30 race3 car logs (IMU yaw rate vs steering + 0.14 s,
+    # MPPI driving): yaw-rate error RMS 0.13 rad/s vs 0.25 for the kinematic model and 0.19 with the gym's
+    # parameters. Chosen on the conservative side of the fit (best fit: mu 0.50, Cf 6-7, Cr 9-11).
+    DYN_MODEL: str = 'kinematic'   # 'kinematic' or 'st'
+    ST_MU: float = 0.45            # friction coefficient (fit 0.45-0.55; < 0.45 the model predicts spins the car did not do)
+    ST_C_SF: float = 6.0           # front cornering stiffness per unit load [1/rad] (lateral force = mu * C * F_z * slip)
+    ST_C_SR: float = 9.0           # rear cornering stiffness per unit load [1/rad]; Cr > Cf = understeer
+    ST_LF: float = 0.155           # CG -> front axle [m] (ST_LF + ST_LR should equal WB)
+    ST_LR: float = 0.169           # CG -> rear axle [m]
+    ST_H: float = 0.074            # CG height [m] (load transfer under acceleration)
+    ST_M: float = 3.74             # mass [kg] (gym default; weigh the car)
+    ST_I: float = 0.06             # yaw inertia [kg m^2] (fit 0.047-0.06 equally good; larger = slower turn-in)
+    ST_V_MIN: float = 1.0          # below this speed: kinematic (the tyre equations divide by v)
+    ST_TIRE_SAT: bool = True       # True: tyre force capped at mu * load (conservative); False: purely linear tyres
+    ST_SUBSTEPS: int = 4           # integration sub-steps per DT (the tyre dynamics are stiff at low speed)
+
 def dynamics(x, u, cfg):
     """
     Kinematic bicycle model f(x, u) of a single state (README Section II.a)
@@ -308,6 +327,91 @@ def step(x, u, cfg):
     return step_euler(x, u, cfg)
 
 
+# ---- DYNAMIC SINGLE-TRACK MODEL (2026-12-03), used when cfg.DYN_MODEL == 'st' ----------------------------
+# State z = [x_r, y_r, yaw, v, r, beta]: rear-axle position (as everywhere in MPPI), heading, speed,
+# yaw rate r and slip angle beta at the CG. Input u = [a, delta] as in the kinematic model (MPPI commands
+# the steering angle; the 0.14 s steering delay is handled by delay_comp, not here).
+# Tyres: slip angles  alpha_f = delta - beta - LF*r/v,  alpha_r = -beta + LR*r/v
+#        axle loads   Fz_f = m (g LR - a h) / L,  Fz_r = m (g LF + a h) / L   (load transfer under accel)
+#        lateral force F = mu * Fz * clip(C * alpha, -1, 1)   (linear, saturating at mu * Fz if ST_TIRE_SAT)
+# Motion: I r' = LF F_f - LR F_r;  m v (beta' + r) = F_f + F_r;  CG moves along yaw + beta.
+# Steady state: r = v tan(delta) / (L (1 + K v^2)), K = (1/C_SF - 1/C_SR) / (L mu g)  (understeer).
+
+def dynamics_st(z, u, cfg):
+    """Time derivative of the single-track state z = [x_r, y_r, yaw, v, r, beta] (see the block above)."""
+    g = 9.81
+    lf, lr = cfg.ST_LF, cfg.ST_LR
+    L = lf + lr
+    yaw, v, r, beta = z[2], z[3], z[4], z[5]
+    a, delta = u[0], u[1]
+    vs = jnp.maximum(v, cfg.ST_V_MIN)                      # the tyre terms divide by v
+    fz_f = cfg.ST_M * (g * lr - a * cfg.ST_H) / L
+    fz_r = cfg.ST_M * (g * lf + a * cfg.ST_H) / L
+    y_f = cfg.ST_C_SF * (delta - beta - lf * r / vs)
+    y_r = cfg.ST_C_SR * (-beta + lr * r / vs)
+    if cfg.ST_TIRE_SAT:
+        y_f = jnp.clip(y_f, -1.0, 1.0)
+        y_r = jnp.clip(y_r, -1.0, 1.0)
+    f_f = cfg.ST_MU * fz_f * y_f
+    f_r = cfg.ST_MU * fz_r * y_r
+    r_dot_dyn = (lf * f_f - lr * f_r) / cfg.ST_I
+    beta_dot_dyn = (f_f + f_r) / (cfg.ST_M * vs) - r
+    # below ST_V_MIN: relax yaw rate and slip to the kinematic values (time constant DT)
+    r_kin = v * jnp.tan(delta) / L
+    beta_kin = jnp.arctan(lr * jnp.tan(delta) / L)
+    low = v < cfg.ST_V_MIN
+    r_dot = jnp.where(low, (r_kin - r) / cfg.DT, r_dot_dyn)
+    beta_dot = jnp.where(low, (beta_kin - beta) / cfg.DT, beta_dot_dyn)
+    # rear-axle velocity = CG velocity minus the rotation r around the CG, lever LR
+    x_dot = v * jnp.cos(yaw + beta) + lr * r * jnp.sin(yaw)
+    y_dot = v * jnp.sin(yaw + beta) - lr * r * jnp.cos(yaw)
+    return jnp.array([x_dot, y_dot, r, a, r_dot, beta_dot])
+
+
+def step_st(z, u, cfg):
+    """One DT of the single-track model in ST_SUBSTEPS sub-steps (RK4 or Euler as cfg.INTEGRATOR)."""
+    h = cfg.DT / cfg.ST_SUBSTEPS
+    for _ in range(cfg.ST_SUBSTEPS):
+        if cfg.INTEGRATOR == "rk4":
+            k1 = dynamics_st(z, u, cfg)
+            k2 = dynamics_st(z + 0.5 * h * k1, u, cfg)
+            k3 = dynamics_st(z + 0.5 * h * k2, u, cfg)
+            k4 = dynamics_st(z + h * k3, u, cfg)
+            z = z + (h / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+        else:
+            z = z + h * dynamics_st(z, u, cfg)
+        z = z.at[3].set(jnp.clip(z[3], cfg.MIN_SPEED, cfg.MAX_SPEED))
+    return z
+
+
+def st_initial_state(x0, u0, cfg):
+    """[x0, r, beta] with r and beta at their steady-state values for the first command (no yaw-rate
+    measurement is used: the car's pose comes from the particle filter)."""
+    g = 9.81
+    lf, lr = cfg.ST_LF, cfg.ST_LR
+    L = lf + lr
+    v, delta = x0[3], u0[1]
+    vs = jnp.maximum(v, cfg.ST_V_MIN)
+    k_us = (1.0 / cfg.ST_C_SF - 1.0 / cfg.ST_C_SR) / (L * cfg.ST_MU * g)
+    r_ss = v * jnp.tan(delta) / (L * (1.0 + k_us * v ** 2))
+    r_ss = jnp.clip(r_ss, -cfg.ST_MU * g / vs, cfg.ST_MU * g / vs)  # lateral acceleration <= mu g
+    beta_ss = lr * r_ss / vs - vs * r_ss / (cfg.ST_MU * g * cfg.ST_C_SR)
+    low = v < cfg.ST_V_MIN
+    r0 = jnp.where(low, v * jnp.tan(delta) / L, r_ss)
+    beta0 = jnp.where(low, jnp.arctan(lr * jnp.tan(delta) / L), beta_ss)
+    return jnp.concatenate([x0, jnp.stack([r0, beta0]).astype(x0.dtype)])
+
+
+def simulate_st(x0, U, cfg):
+    """simulate() for the single-track model: same inputs and output ([x, y, yaw, v] per step)."""
+    def f(z, u):
+        z_next = step_st(z, u, cfg)
+        return z_next, z_next[:4]
+
+    _, trajectories = jax.lax.scan(f, st_initial_state(x0, U[0], cfg), U)
+    return jnp.vstack((x0, trajectories))
+
+
 def simulate(x0, U, cfg):
     """
     Simulate one control sequence from x0
@@ -315,6 +419,11 @@ def simulate(x0, U, cfg):
     :param U: control sequence u_0 ... u_{H-1}, shape (H, NU)
     :return: states x_0 ... x_H, shape (H+1, NX), starting with x0
     """
+    if cfg.DYN_MODEL == 'st':   # 2026-12-03: dynamic single-track model (see dynamics_st)
+        return simulate_st(x0, U, cfg)
+    if cfg.DYN_MODEL != 'kinematic':
+        raise ValueError(f"DYN_MODEL must be 'kinematic' or 'st', got {cfg.DYN_MODEL!r}")
+
     def f(x, u):
         x_next = step(x, u, cfg)
         return x_next, x_next

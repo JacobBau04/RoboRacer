@@ -1,0 +1,138 @@
+# SIM CONFIG for the F1TENTH gym: identical to mppi_params.yaml (the car config) EXCEPT the ST_* tyre/inertia
+# lines marked 'SIM ONLY', set to the gym's own vehicle values (f1tenth_gym F1TENTH_VEHICLE_PARAMETERS), so the
+# single-track model matches the simulated car. Use it with:
+#   ros2 launch mppi sim_race3_launch.py config:=$HOME/roboracer_ws/src/RoboRacer_B/mppi/config/mppi_params_sim.yaml
+# Keep everything else in sync with mppi_params.yaml: tune behaviour in both, tyre values only from car data.
+#
+# MPPI parameters for mppi_node.py (RoboRacer_B). Edit values here instead of the code.
+# Loaded through the mppi_node parameter config_file; the race3 launch files pass this file by default,
+# another one with  config:=/abs/path/to/my_params.yaml
+# Every value below = the code default in mppi_node.py on 2026-12-02, EXCEPT the 3 marked "TUNED 2026-12-02"
+# (OPP_BODY, OPPONENT_BUBBLE, FOLLOW_CAP = config "G"). The untouched defaults: baseline_params_2026-12-02.yaml.
+# G vs the defaults, car-emulated sim (car's 0.14 s steering delay, 23 Hz noisy pose; 3 opponents, 90 s):
+#   defaults: 0 cars passed in every run (followed 2 m behind); G: >= 2 passed in 7/7 runs (opponents 1.0-2.0 m/s),
+#   contact in 1/7 (vs 2.0 m/s opponents, 4 s), solo lap unchanged (~25.3 s), 0 wall contacts.
+#   With FOLLOW_CAP off, MPPI relies fully on opponent detection: watch for missed/ghost detections on the car.
+#
+# ===== ST-TUNED 2026-12-03: CAR CONFIG with the single-track (tyre slip) model =================================
+# Config G (above) + DYN_MODEL 'st' with tyre values fitted to the 2026-11-30 car logs + a later merge after passing.
+# Car-emulated sim, same runs as G (3 opponents, 90 s): passes 2-3 per run and gets ~1.8x further through
+# traffic; contact time 2.4 s vs 4.0 s for G on the 3 hardest runs; solo ~24.3 s vs ~25.4 s for G.
+# Caveat: the sim's tyres grip far more than the car's (gym mu 1.05 vs car ~0.5), so traffic was tuned with
+# gym tyre values (mppi_params_sim.yaml); on the car start solo, then one slow opponent.
+# Lines changed for the single-track model, each marked "ST-TUNED 2026-12-03" below:
+#   DYN_MODEL                 'st'    (kinematic: 'kinematic')
+#   NODE_STEER_POSTMAP_TABLE  null    (kinematic: [[0, 1.0], [1.5, 1.0], [1.8, 0.93], [2.1, 0.8], [2.6, 0.74], [3.0, 0.72], [10, 0.72]])
+#   MERGE_START               1.5     (kinematic / config G: 0.58)
+#   MERGE_END                 3.0     (kinematic / config G: 1.16)
+# ===== TO GO BACK TO KINEMATIC: set the 4 lines above to their "kinematic" values, OR launch with
+#   config:=$HOME/roboracer_ws/src/RoboRacer_B/mppi/config/mppi_params_kinematic.yaml   (= config G, ready to use)
+# For the gym use mppi_params_sim.yaml (same, but ST_* tyre values matched to the gym).
+# ==============================================================================================================
+# Names must match MPPIConfig / NODE_ names exactly (an unknown name stops the node with an error).
+# Names left out keep the code default. Launch args max_steer / max_speed / v_max and night_cfg still
+# override MAX_STEER/MIN_STEER, MAX_SPEED and anything in night_cfg.
+# Edits take effect at the next launch, no rebuild needed (symlink install).
+
+mppi_config:
+  NX: 4  # structural: do not change
+  NU: 2  # structural: do not change
+  T: 1024  # number of sampled control sequences
+  H: 20  # horizon length
+  DT: 0.1  # time step [s]
+  INTEGRATOR: 'rk4'  # "euler" or "rk4" (bonus)
+  LAMBDA: 0.05  # temperature
+  U_STD: [1.0, 0.25]  # std of the sampled inputs [a, delta] (car: steer was 0.5, wider than the
+  WB: 0.324  # Wheelbase [m]
+  MIN_STEER: -0.38  # minimum steering angle [rad] (race-ready: 0.38; car ran 0.35 on 2026-11-30)
+  MAX_STEER: 0.38  # maximum steering angle [rad] (race-ready: 0.38; launch arg max_steer overrides)
+  MIN_ACCEL: -3.0  # minimum acceleration [m/ss]
+  MAX_ACCEL: 3.2  # maximum acceleration [m/ss] (FRENET_PLAN A-T3: = the raceline's a_x 3.2, measured on the car; was 3.0)
+  MIN_SPEED: 0.0  # minimum speed [m/s]
+  MAX_SPEED: 3.0  # maximum speed [m/s] (FRENET_PLAN A-T3: = the raceline's v_max 8.0, so its speed profile is used; was 2.5 = car first run)
+  REF_MODE: 'reachable'
+  TRACK_DEVIATION_PENALTY: 0.25  # unused since FRENET_PLAN step 6: split into the two below
+  TRACK_D_PENALTY: 0.5  # FRENET_PLAN step 11 (B-T4): full d weight 0.25 -> 0.5 (pull onto the line; ramp still lowers it to W_D_NEAR near an opponent)
+  FRENET_EXACT: true
+  TRACK_LAG_PENALTY: 0.25  # FRENET_PLAN step 10 (B-T3) tried 0.5: solo lap -0.28 s (17.66 -> 17.38), but opponent wall time 18 -> 31 s/run (p = 0.52); kept 0.25
+  HEADING_PENALTY: 0.2
+  VELOCITY_PENALTY: 1
+  WALL_AVOIDANCE_PENALTY: 600.0
+  OPPONENT_AVOIDANCE_PENALTY: 450.0
+  ACCELLERATION_PENALTY: 0.1
+  STEERING_ANGLE_PENALTY: 0.1
+  PROGRESS_PENALTY: 0
+  CAR_RADIUS: 0.16
+  WALL_BUBBLE: 0.2
+  SOFT_WALL_BUBBLE: 0.6
+  SOFT_WALL_AVOIDANCE_PENALTY: 0.05
+  OPPONENT_BUBBLE: 0.10  # TUNED 2026-12-02 (was 0.3): with OPP_BODY the contact radius is OPP_BODY_R 0.45 + this
+  EGO_REAR_M: 0.12  # rear axle -> rear bumper
+  EGO_FRONT_M: 0.46  # rear axle -> front bumper
+  OPP_HALF_M: 0.29  # opponent center -> its bumpers
+  FOLLOW_CAP: false  # TUNED 2026-12-02 (was true): the cap kept the car 2 m behind opponents forever
+  FOLLOW_MARGIN: 1.0  # [m/s]
+  FOLLOW_DECEL: 2.0  # [m/s^2]
+  FOLLOW_BUFFER_M: 1.0  # [m]
+  D_RAMP: true  # False: always TRACK_D_PENALTY (as in step 6)
+  W_D_NEAR: 0.05  # d weight near the opponent [same units as TRACK_D_PENALTY]
+  D_FAR: 3.0  # [m] behind it: full weight beyond this bumper gap
+  D_NEAR: 0.58  # [m] behind it: W_D_NEAR within this gap (1 car length)
+  MERGE_START: 1.5  # ST-TUNED 2026-12-03 (was 0.58; kinematic/config G: 0.58). [m] past it: W_D_NEAR until this gap
+  MERGE_END: 3.0  # ST-TUNED 2026-12-03 (was 1.16; kinematic/config G: 1.16). [m] back to full d weight at this gap
+  WEIGHTING: 'ess'  # 'minmax' (car 11-30), 'pct': (S-min)/(pct(S)-min), 'lam': exp(-(S-min)/WEIGHT_LAMBDA)
+  WEIGHT_PCT: 50.0  # percentile for 'pct'
+  WEIGHT_LAMBDA: 1.0  # temperature in cost units for 'lam'
+  WEIGHT_TOPK: 32  # 'topk': equal weights on the best k samples
+  WEIGHT_RANK_TAU: 16.0  # 'rank': weight = exp(-rank / tau)
+  WEIGHT_ESS: 50.0  # 'ess': temperature chosen each step so the ESS ~ this target
+  WEIGHT_PER_STEP: false  # True (car 11-30): weights per horizon step from the cost-to-go; False: one weight per sample (total cost)
+  LAMBDA_KAPPA: 0.0  # per-step temperature x (1 + LAMBDA_KAPPA * |kappa_ref|)
+  STEER_STD_KAPPA: 0.0  # per-step steering std = U_STD[1] + STEER_STD_KAPPA * |kappa_ref| [rad per 1/m]
+  STEER_STD_MAX: 0.6  # cap on that std
+  STEER_MEAN_FF: 0.0  # 0..1: move the sampling mean toward atan(WB * kappa_ref)
+  STEER_NOISE_CORR: 0.9  # AR(1) correlation of the steering noise between steps (same marginal std); car 11-30: 0
+  N_STRUCT: 0  # replace this many samples by constant steering sequences over [-MAX, MAX]
+  ACCEL_NOISE_CORR: 0.0  # night 2: AR(1) correlation of the acceleration noise between steps
+  OPP_BODY: true  # TUNED 2026-12-02 (was false): bumper-aware; the rear-axle-only check let the front bumper hit first. night 2: opponent distance from 3 points on the ego body (rear axle, middle, front)
+  OPP_BODY_R: 0.45  # contact radius for those points: ego half-width 0.16 + opponent half-length 0.29
+  STEER_GAIN_K: 0.0  # rollout yaw rate = v tan(d) / (WB (1 + K v^2)) (understeer, still kinematic)
+  AY_MAX: 0.0  # lateral-acceleration cost: AY_PENALTY * max(0, |a_y| - AY_MAX)^2 per step
+  AY_PENALTY: 0.0
+  REF_V0: 'measured'  # reference speed starts at: 'measured' (car) or 'min' = min(measured, raceline)
+  FRONT_WALL: 0.0  # > 0: also check the wall at this distance ahead of the rear axle [m]
+
+  # ---- DYNAMICS MODEL (added 2026-12-03) --------------------------------------------------------------------
+  # 'kinematic' = the bicycle model MPPI always used (no tyre slip). 'st' = dynamic single-track model: tyres
+  # slip and saturate at ST_MU * load, so MPPI knows the car understeers and has limited grip.
+  # Values fitted to the 2026-11-30 car logs (IMU yaw rate): error 0.13 rad/s vs 0.25 kinematic.
+  # WHEN SWITCHING TO 'st': set NODE_STEER_POSTMAP_TABLE (below) to null. The table corrects understeer
+  # outside the model; with 'st' the model already includes it (both = corrected twice). STEER_GAIN_K is
+  # ignored by 'st'. Compute: mppi_step ~2x slower (laptop 4 -> 9 ms); watch the MPPI rate on the car.
+  #   What to play with (most effect first):
+  #     ST_MU          grip. Lower = MPPI expects less cornering = slower, wider, safer corners. Fit 0.45-0.55.
+  #     ST_C_SF/C_SR   understeer balance: understeer K = (1/C_SF - 1/C_SR)/(WB*ST_MU*9.81); car ~0.033.
+  #                    Raise C_SR or lower C_SF = more understeer. Raise both = sharper, quicker response.
+  #     ST_I           yaw inertia: larger = slower turn-in. Fit 0.047-0.06.
+  #     ST_TIRE_SAT    false = linear tyres with no grip limit (optimistic, like the gym).
+  #     ST_M, ST_LF/LR mass and CG position: weigh the car (whole + per axle) to set these properly.
+  #     ST_SUBSTEPS    accuracy vs compute (keep >= 2 with DT 0.1; the tyre dynamics are stiff at low speed).
+  DYN_MODEL: 'st'  # ST-TUNED 2026-12-03 (was 'kinematic'; kinematic: 'kinematic'). 'kinematic' or 'st'
+  ST_MU: 1.0489  # SIM ONLY: gym value (car: 0.45)
+  ST_C_SF: 4.718  # SIM ONLY: gym value (car: 6.0)
+  ST_C_SR: 5.4562  # SIM ONLY: gym value (car: 9.0)
+  ST_LF: 0.15875  # SIM ONLY: gym value (car: 0.155)
+  ST_LR: 0.17145  # SIM ONLY: gym value (car: 0.169)
+  ST_H: 0.074             # CG height [m]
+  ST_M: 3.74              # mass [kg] (gym default, not measured)
+  ST_I: 0.04712  # SIM ONLY: gym value (car: 0.06)
+  ST_V_MIN: 1.0           # kinematic below this speed [m/s]
+  ST_TIRE_SAT: true       # cap tyre force at ST_MU * load
+  ST_SUBSTEPS: 4          # integration sub-steps per DT
+
+node_options:
+  NODE_STEER_POSTMAP_TABLE: null  # ST-TUNED 2026-12-03 (the 'st' model includes understeer; kinematic: [[0, 1.0], [1.5, 1.0], [1.8, 0.93], [2.1, 0.8], [2.6, 0.74], [3.0, 0.72], [10, 0.72]])
+  NODE_MIN_START_SPEED: 0.45  # min speed command from rest [m/s]; 0 = off
+  NODE_STEER_POSTMAP_K: 0.0     # understeer gain for the steering post-map; 0 = off (the table is used)
+  NODE_SPEED_LOOKAHEAD: 1       # which plan step's speed is sent
+  NODE_MPC_SMOOTH: null         # [w_x, w_u, w_du_accel, w_du_steer] or null = off
