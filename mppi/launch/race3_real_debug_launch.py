@@ -1,14 +1,14 @@
-"""race3_real_launch.py (detector, predictor, MPPI on the real car) plus a recorder that
+"""shafaa_race3_real_launch.py (detector, predictor, MPPI on the real car) plus a recorder that
 saves a diagnosis of the run to mppi/data/<date_time>/ when you press Ctrl+C.
 
-Start bringup and the particle filter first (see race3_real_launch.py), then:
+Start bringup and the particle filter first (see shafaa_race3_real_launch.py), then:
     ros2 launch mppi race3_real_debug_launch.py
     ros2 launch mppi race3_real_debug_launch.py note:="first solo laps, MAX_SPEED 2.5"
     ros2 launch mppi race3_real_debug_launch.py keep_bag:=false     # drop the rosbag
     ros2 launch mppi race3_real_debug_launch.py raceline:=race3/<other>.csv
 
 The real-car counterpart of sim_lev_blocked_debug_launch.py: the nodes run exactly as in
-race3_real_launch.py (included, so the two stay in sync), plus publish_debug:=true for
+shafaa_race3_real_launch.py (included, so the two stay in sync), plus publish_debug:=true for
 mppi_node (/mppi/stats, /mppi/config). The recorder is tools/run_recorder_real.py. It
 writes the same report as the sim recorder (run_analysis.py), and also car_summary.txt and
 car.png: battery, VESC current and faults, commanded vs wheel speed, when the operator
@@ -25,7 +25,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import SetParameter
 
-INCLUDED = 'race3_real_launch.py'
+INCLUDED = 'shafaa_race3_real_launch.py'
 RECORDER = 'run_recorder_real.py'
 
 

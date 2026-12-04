@@ -20,7 +20,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import SetParameter
 
-INCLUDED = 'sim_race3_launch.py'
+INCLUDED = 'shafaa_sim_race3_launch.py'
 
 
 def find_recorder():

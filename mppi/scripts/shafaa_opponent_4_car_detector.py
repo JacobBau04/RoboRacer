@@ -2,8 +2,8 @@
 """ROS adapter for the three-opponent Python LiDAR detector."""
 import math
 import numpy as np
-from opponent_detection import Candidate, Track, ThreeOpponentDetector
-from perception_utils import PoseHistory, scan_times
+from shafaa_opponent_detection import Candidate, Track, ThreeOpponentDetector
+from shafaa_perception_utils import PoseHistory, scan_times
 from rclpy.time import Time
 
 import os

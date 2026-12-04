@@ -91,7 +91,7 @@ def collect_metadata(note):
             'started': started.isoformat(timespec='seconds'), 'code': code,
             'mppi': None, 'map': None, 'sim': None, 'node_params': {}, 'warnings': []}
     # installed copy (what runs) vs source: different = you forgot to rebuild
-    for name in ('mppi_node.py', 'opponent_predictor_node.py'):
+    for name in ('mppi_node.py', 'shafaa_opponent_predictor_node.py'):
         inst, src = lib / name, PKG_DIR / 'scripts' / name
         code[f'{name}_installed_md5'], code[f'{name}_source_md5'] = md5(inst), md5(src)
         if md5(inst) != md5(src):

@@ -13,12 +13,12 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from opponent_detection import Candidate
-from perception_utils import PoseHistory, scan_times
+from shafaa_opponent_detection import Candidate
+from shafaa_perception_utils import PoseHistory, scan_times
 from ros_stubs import Node, Odometry, PathMsg, Point, Quaternion, Time, load_ros_script
 
-DETECTOR = load_ros_script('opponent_4_car_detector')
-PREDICTOR = load_ros_script('opponent_predictor_node')
+DETECTOR = load_ros_script('shafaa_opponent_4_car_detector')
+PREDICTOR = load_ros_script('shafaa_opponent_predictor_node')
 
 
 class TimingTests(unittest.TestCase):

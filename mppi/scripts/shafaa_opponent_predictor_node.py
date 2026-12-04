@@ -6,7 +6,7 @@ raceline. Designed to subscribe to /opponent/detection_odom from the LiDAR
 detector; it does not detect opponents from LaserScan itself.
 """
 import csv
-from perception_utils import predict_opponent_path
+from shafaa_perception_utils import predict_opponent_path
 import math
 from dataclasses import dataclass
 from pathlib import Path

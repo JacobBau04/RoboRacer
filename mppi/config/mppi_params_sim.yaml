@@ -1,7 +1,7 @@
 # SIM CONFIG for the F1TENTH gym: identical to mppi_params.yaml (the car config) EXCEPT the ST_* tyre/inertia
 # lines marked 'SIM ONLY', set to the gym's own vehicle values (f1tenth_gym F1TENTH_VEHICLE_PARAMETERS), so the
 # single-track model matches the simulated car. Use it with:
-#   ros2 launch mppi sim_race3_launch.py config:=$HOME/roboracer_ws/src/RoboRacer_B/mppi/config/mppi_params_sim.yaml
+#   ros2 launch mppi shafaa_sim_race3_launch.py config:=$HOME/roboracer_ws/src/RoboRacer_B/mppi/config/mppi_params_sim.yaml
 # Keep everything else in sync with mppi_params.yaml: tune behaviour in both, tyre values only from car data.
 #
 # MPPI parameters for mppi_node.py (RoboRacer_B). Edit values here instead of the code.

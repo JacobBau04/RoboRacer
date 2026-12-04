@@ -92,7 +92,7 @@ node_parameters_code_defaults:
   max_speed: 0.0     # 0 = use MPPIConfig.MAX_SPEED
 
 # ---- what the launch files pass to mppi_node ----
-sim_race3_launch:      # mppi/launch/sim_race3_launch.py
+sim_race3_launch:      # mppi/launch/shafaa_sim_race3_launch.py
   track: 'race3'
   raceline: 'race3/race3_raceline.csv'
   pose_offset: 0.0
@@ -101,7 +101,7 @@ sim_race3_launch:      # mppi/launch/sim_race3_launch.py
   max_steer: (not set -> 0.38 from MPPIConfig)
   max_speed: (not set -> 3.0 from MPPIConfig)
   detector: {laser_x_offset: 0.275, max_cluster_points: 600}
-race3_real_launch:     # mppi/launch/race3_real_launch.py (race3_real_debug_launch.py includes it + publish_debug true)
+race3_real_launch:     # mppi/launch/shafaa_race3_real_launch.py (race3_real_debug_launch.py includes it + publish_debug true)
   map: 'race3'
   max_steer: 0.38
   v_max: 8             # -> max_speed 8.0 and raceline race3_s36_m40_mu30_ax20_v8.csv

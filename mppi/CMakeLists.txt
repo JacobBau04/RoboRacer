@@ -32,14 +32,14 @@ install(PROGRAMS
   scripts/mppi_node.py
   scripts/mppi_utils.py
   scripts/infer_env.py
-  scripts/opponent_predictor_node.py
-  scripts/opponent_4_car_detector.py
+  scripts/shafaa_opponent_predictor_node.py
+  scripts/shafaa_opponent_4_car_detector.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
 install(FILES
-  scripts/opponent_detection.py
-  scripts/perception_utils.py
+  scripts/shafaa_opponent_detection.py
+  scripts/shafaa_perception_utils.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -68,7 +68,7 @@ ament_target_dependencies(opponent_lidar_detector_node
 
 # Four-car detector
 add_executable(opponent_lidar_detector_node_4_car
-  scripts/opponent_lidar_detector_node_4_car.cpp
+  scripts/shafaa_opponent_lidar_detector_node_4_car.cpp
 )
 
 ament_target_dependencies(opponent_lidar_detector_node_4_car

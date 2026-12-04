@@ -1,4 +1,4 @@
-#include "../scripts/scan_timing.hpp"
+#include "../scripts/shafaa_scan_timing.hpp"
 
 #include <stdexcept>
 #include <limits>

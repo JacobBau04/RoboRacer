@@ -4,12 +4,12 @@ Start these first, each in its own terminal:
     ros2 launch f1tenth_stack bringup_launch.py
     ros2 launch particle_filter localize_launch.py      # localize.yaml map: 'race3'
 then:
-    ros2 launch mppi race3_real_launch.py
-    ros2 launch mppi race3_real_launch.py raceline:=race3/<other>.csv
-    ros2 launch mppi race3_real_launch.py config:=/abs/path/my_params.yaml   # default: mppi/config/mppi_params.yaml
-    ros2 launch mppi race3_real_launch.py detector:=python
-    ros2 launch mppi race3_real_launch.py detector:=python controller:=false  # perception only
-    ros2 launch mppi race3_real_launch.py scan_stamp_at_end:=false  # first-beam driver stamps
+    ros2 launch mppi shafaa_race3_real_launch.py
+    ros2 launch mppi shafaa_race3_real_launch.py raceline:=race3/<other>.csv
+    ros2 launch mppi shafaa_race3_real_launch.py config:=/abs/path/my_params.yaml   # default: mppi/config/mppi_params.yaml
+    ros2 launch mppi shafaa_race3_real_launch.py detector:=python
+    ros2 launch mppi shafaa_race3_real_launch.py detector:=python controller:=false  # perception only
+    ros2 launch mppi shafaa_race3_real_launch.py scan_stamp_at_end:=false  # first-beam driver stamps
 With the run recorder: race3_real_debug_launch.py (includes this file).
 
 Same nodes as sim_lev_blocked_launch.py; what differs on the car:
@@ -79,7 +79,7 @@ def generate_launch_description():
 
     opponent_detector = Node(
         package='mppi',
-        executable=PythonExpression(["'opponent_4_car_detector.py' if '",
+        executable=PythonExpression(["'shafaa_opponent_4_car_detector.py' if '",
                                      LaunchConfiguration('detector'),
                                      "' == 'python' else 'opponent_lidar_detector_node_4_car'"]),
         name='opponent_lidar_detector',
@@ -99,7 +99,7 @@ def generate_launch_description():
 
     opponent_predictor = Node(
         package='mppi',
-        executable='opponent_predictor_node.py',
+        executable='shafaa_opponent_predictor_node.py',
         name='opponent_predictor',
         output='screen',
         parameters=[{'waypoint_path': csv_path, 'waypoint_path_absolute': True}],

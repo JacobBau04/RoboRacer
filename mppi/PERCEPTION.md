@@ -1,8 +1,8 @@
 # Real-car opponent detection and prediction
 
 The race3 launches default to `opponent_lidar_detector_node_4_car` (C++).
-`detector:=python` selects `opponent_4_car_detector.py`, which is now installed
-by CMake. Both feed the existing `opponent_predictor_node.py`. Its three slots
+`detector:=python` selects `shafaa_opponent_4_car_detector.py`, which is now installed
+by CMake. Both feed the existing `shafaa_opponent_predictor_node.py`. Its three slots
 use one shared path-prediction implementation.
 
 ## Controller interface
@@ -59,9 +59,9 @@ Start the car stack and particle filter on the matching race3 map as usual.
 Then run only detection and prediction, without starting this launch's MPPI:
 
 ```bash
-ros2 launch mppi race3_real_launch.py detector:=cpp controller:=false
+ros2 launch mppi shafaa_race3_real_launch.py detector:=cpp controller:=false
 # Or test the Python implementation separately:
-ros2 launch mppi race3_real_launch.py detector:=python controller:=false
+ros2 launch mppi shafaa_race3_real_launch.py detector:=python controller:=false
 ```
 
 Do not run both detectors together: they publish on the same topics. Confirm

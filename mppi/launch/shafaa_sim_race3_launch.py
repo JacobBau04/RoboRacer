@@ -1,6 +1,6 @@
 """HOUSTON NIGHT: the car's race3 setup in the sim (sim topics: pose = rear axle, detector 0.275).
-    ros2 launch mppi sim_race3_launch.py night_cfg:='{"WEIGHTING": "pct"}' delay_comp:=0.2
-    ros2 launch mppi sim_race3_launch.py config:=/abs/path/my_params.yaml   # default: mppi/config/mppi_params.yaml
+    ros2 launch mppi shafaa_sim_race3_launch.py night_cfg:='{"WEIGHTING": "pct"}' delay_comp:=0.2
+    ros2 launch mppi shafaa_sim_race3_launch.py config:=/abs/path/my_params.yaml   # default: mppi/config/mppi_params.yaml
 """
 import os
 from ament_index_python.packages import get_package_share_directory
@@ -25,14 +25,14 @@ def generate_launch_description():
     beam_offset_arg = DeclareLaunchArgument('beam_time_offset', default_value='0.0')
     csv_path = PathJoinSubstitution([bringup_share, 'waypoints', LaunchConfiguration('raceline')])
     detector = Node(package='mppi', executable=PythonExpression([
-                        "'opponent_4_car_detector.py' if '", LaunchConfiguration('detector'),
+                        "'shafaa_opponent_4_car_detector.py' if '", LaunchConfiguration('detector'),
                         "' == 'python' else 'opponent_lidar_detector_node_4_car'"]),
                     name='opponent_lidar_detector', output='screen',
                     parameters=[{'laser_x_offset': 0.275, 'max_cluster_points': 600,
                                  'scan_stamp_at_end': ParameterValue(LaunchConfiguration('scan_stamp_at_end'), value_type=bool),
                                  'beam_time_offset': ParameterValue(LaunchConfiguration('beam_time_offset'), value_type=float),
                                  'waypoint_path': csv_path, 'waypoint_path_absolute': True}])
-    predictor = Node(package='mppi', executable='opponent_predictor_node.py', name='opponent_predictor',
+    predictor = Node(package='mppi', executable='shafaa_opponent_predictor_node.py', name='opponent_predictor',
                      output='screen', parameters=[{'waypoint_path': csv_path, 'waypoint_path_absolute': True}])
     mppi = Node(package='mppi', executable='mppi_node.py', name='mppi_node', output='screen',
                 parameters=[{'track': 'race3', 'wall_map_yaml': map_yaml, 'waypoint_path': csv_path,
