@@ -7,6 +7,9 @@ then:
     ros2 launch mppi race3_real_launch.py
     ros2 launch mppi race3_real_launch.py raceline:=race3/<other>.csv
     ros2 launch mppi race3_real_launch.py config:=/abs/path/my_params.yaml   # default: mppi/config/mppi_params.yaml
+    ros2 launch mppi race3_real_launch.py detector:=python
+    ros2 launch mppi race3_real_launch.py detector:=python controller:=false  # perception only
+    ros2 launch mppi race3_real_launch.py scan_stamp_at_end:=false  # first-beam driver stamps
 With the run recorder: race3_real_debug_launch.py (includes this file).
 
 Same nodes as sim_lev_blocked_launch.py; what differs on the car:
@@ -15,12 +18,14 @@ Same nodes as sim_lev_blocked_launch.py; what differs on the car:
   - mppi_node: pose_offset 0.27, delay_comp 0.20, as on Levine (lev_real_launch.py).
     Both default to 0 (= sim).
   - detector: laser_x_offset 0.0, because the pose already is the LiDAR (the sim needs
-    0.275). require_matching_frames false, because with it on, the detector refuses every
-    pose whose frame is '/map' instead of 'map', i.e. it never detects anything on the car.
+    0.275). Both implementations normalize '/map' and 'map' when checking frames.
+  - scan_stamp_at_end defaults true to match the earlier SICK real-car setup;
+    confirm with a car bag. beam_time_offset is an optional clock correction [s].
 """
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, TimerAction
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -55,6 +60,14 @@ def generate_launch_description():
     config_arg = DeclareLaunchArgument(
         'config', default_value=PathJoinSubstitution([get_package_share_directory('mppi'), 'config', 'mppi_params.yaml']),
         description='MPPI parameter file (YAML, see mppi/config/mppi_params.yaml)')
+    detector_arg = DeclareLaunchArgument('detector', default_value='cpp', choices=['cpp', 'python'],
+                                         description='opponent detector implementation; same output topics')
+    controller_arg = DeclareLaunchArgument('controller', default_value='true',
+                                           description='false: run detection/prediction without MPPI')
+    stamp_arg = DeclareLaunchArgument('scan_stamp_at_end', default_value='true',
+                                      description='true: LiDAR stamp marks last beam; false: first beam')
+    beam_offset_arg = DeclareLaunchArgument('beam_time_offset', default_value='0.0',
+                                            description='add this many seconds to LiDAR beam times')
     map_yaml = PathJoinSubstitution([bringup_share, 'maps', [LaunchConfiguration('map'), '.yaml']])
     # MPPI, the detector and the predictor all read the same raceline file
     ms, vm = LaunchConfiguration('max_steer'), LaunchConfiguration('v_max')
@@ -66,13 +79,17 @@ def generate_launch_description():
 
     opponent_detector = Node(
         package='mppi',
-        executable='opponent_lidar_detector_node_4_car',
+        executable=PythonExpression(["'opponent_4_car_detector.py' if '",
+                                     LaunchConfiguration('detector'),
+                                     "' == 'python' else 'opponent_lidar_detector_node_4_car'"]),
         name='opponent_lidar_detector',
         output='screen',
         parameters=[{
             'ego_odom_topic': PF_POSE,
             'laser_x_offset': 0.0,             # the pose is the LiDAR already
-            'require_matching_frames': False,  # pose frame '/map' vs detector frame 'map'
+            'require_matching_frames': True,
+            'scan_stamp_at_end': ParameterValue(LaunchConfiguration('scan_stamp_at_end'), value_type=bool),
+            'beam_time_offset': ParameterValue(LaunchConfiguration('beam_time_offset'), value_type=float),
             # as in the sim: a car closer than ~1 m fills more than 80 beams
             'max_cluster_points': 600,
             'waypoint_path': csv_path,
@@ -115,7 +132,12 @@ def generate_launch_description():
         night_arg,
         raceline_arg,
         config_arg,
+        detector_arg,
+        controller_arg,
+        stamp_arg,
+        beam_offset_arg,
         opponent_detector,
         opponent_predictor,
-        TimerAction(period=3.0, actions=[mppi_controller]),
+        TimerAction(period=3.0, actions=[mppi_controller],
+                    condition=IfCondition(LaunchConfiguration('controller'))),
     ])

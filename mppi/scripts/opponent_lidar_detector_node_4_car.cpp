@@ -26,6 +26,7 @@
 #include "std_msgs/msg/float32_multi_array.hpp"
 #include "visualization_msgs/msg/marker.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
+#include "scan_timing.hpp"
 
 
 /*
@@ -80,6 +81,12 @@ namespace
 {
 
 constexpr double kEps = 1e-9;
+
+std::string normalizedFrame(const std::string & frame)
+{
+  const auto first = frame.find_first_not_of('/');
+  return first == std::string::npos ? std::string{} : frame.substr(first);
+}
 
 double yawFromQuaternion(const geometry_msgs::msg::Quaternion & q)
 {
@@ -287,6 +294,8 @@ private:
     max_pose_time_error_ = std::clamp(declareOrGetDouble("max_pose_time_error", 0.10), 0.001, 1.0);
     pose_history_seconds_ = std::max(0.5, declareOrGetDouble("pose_history_seconds", 3.0));
     motion_compensate_scan_ = declareOrGetBool("motion_compensate_scan", true);
+    scan_stamp_at_end_ = declareOrGetBool("scan_stamp_at_end", false);
+    beam_time_offset_ = declareOrGetDouble("beam_time_offset", 0.0);
     require_matching_frames_ = declareOrGetBool("require_matching_frames", true);
     reject_weak_map_ = declareOrGetBool("reject_weak_map", true);
     min_static_fraction_ = std::clamp(declareOrGetDouble("min_static_fraction", 0.001), 0.0, 1.0);
@@ -1142,7 +1151,7 @@ private:
       return;
     }
     if (require_matching_frames_ && !msg->header.frame_id.empty() &&
-        !frame_id_.empty() && msg->header.frame_id != frame_id_) {
+        !frame_id_.empty() && normalizedFrame(msg->header.frame_id) != normalizedFrame(frame_id_)) {
       RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000,
         "Ego odom frame '%s' does not match detector output/map frame '%s'. "
         "A TF transform is required; refusing detections.",
@@ -1183,7 +1192,7 @@ private:
   void mapCallback(const nav_msgs::msg::OccupancyGrid::SharedPtr msg)
   {
     if (require_matching_frames_ && !msg->header.frame_id.empty() &&
-        msg->header.frame_id != frame_id_) {
+        normalizedFrame(msg->header.frame_id) != normalizedFrame(frame_id_)) {
       RCLCPP_ERROR(get_logger(),
         "OccupancyGrid frame '%s' differs from detector frame '%s'. "
         "Refusing detections until the frames are aligned.",
@@ -1225,8 +1234,8 @@ private:
         "LiDAR scan has no timestamp. Rejecting it rather than inventing a pose.");
       return;
     }
-    const rclcpp::Time stamp(msg->header.stamp);
-    if (stamp.seconds() <= last_processed_scan_time_) {
+    const rclcpp::Time header_stamp(msg->header.stamp);
+    if (header_stamp.seconds() <= last_processed_scan_time_) {
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000,
         "Ignoring out-of-order LiDAR scan; check sensor timestamp synchronization.");
       return;
@@ -1237,20 +1246,23 @@ private:
         "No usable static-map mask; refusing to classify points as opponents.");
       return;
     }
-    // LaserScan.header.stamp is the time of the FIRST ray; each ray can be
-    // deskewed separately when the platform moves during a scan.
-    const double scan_t = stamp.seconds();
-    double scan_duration = 0.0;
-    if (!msg->ranges.empty()) {
-      scan_duration = std::max(0.0,
-        static_cast<double>(msg->time_increment) * (msg->ranges.size() - 1));
-    }
-    // Protect against malformed timing metadata (the simulator may set 0).
-    if (scan_duration > 0.3) {
+    // The sim uses first-ray stamps; the real SICK setup may stamp the end
+    // of the sweep. Apply that convention before matching any odometry.
+    opponent_perception::ScanTimes beam_times;
+    try {
+      beam_times = opponent_perception::scanTimes(
+        header_stamp.seconds(), msg->ranges.size(), msg->time_increment,
+        scan_stamp_at_end_, beam_time_offset_);
+    } catch (const std::invalid_argument & error) {
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000,
-        "Implausible scan time span %.3fs; disabling per-ray deskew.", scan_duration);
-      scan_duration = 0.0;
+        "Skipping LiDAR scan: %s", error.what());
+      return;
     }
+    const double scan_t = beam_times.first;
+    const double scan_duration = beam_times.last - beam_times.first;
+    // Tracking and output timestamps describe the middle of the cloud.
+    const rclcpp::Time stamp(
+      static_cast<int64_t>(std::llround(beam_times.middle * 1e9)), header_stamp.get_clock_type());
     EgoPose center_pose;
     if (!egoPoseAt(scan_t + 0.5 * scan_duration, center_pose)) {
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000,
@@ -1270,7 +1282,7 @@ private:
         return;
       }
     }
-    last_processed_scan_time_ = scan_t;
+    last_processed_scan_time_ = header_stamp.seconds();
     ego_x_ = center_pose.x;
     ego_y_ = center_pose.y;
     ego_yaw_ = center_pose.yaw;
@@ -1415,6 +1427,8 @@ private:
   double max_pose_time_error_ = 0.10;
   double pose_history_seconds_ = 3.0;
   bool motion_compensate_scan_ = true;
+  bool scan_stamp_at_end_ = false;
+  double beam_time_offset_ = 0.0;
   bool require_matching_frames_ = true;
   bool reject_weak_map_ = true;
   double min_static_fraction_ = 0.001;
