@@ -102,7 +102,9 @@ def generate_launch_description():
         executable='opponent_predictor_node.py',
         name='opponent_predictor',
         output='screen',
-        parameters=[{'waypoint_path': csv_path, 'waypoint_path_absolute': True}],
+        # config_file: the MPPI config; the predictor reads its opponent_predictor section (CHANGES_12_4.md)
+        parameters=[{'waypoint_path': csv_path, 'waypoint_path_absolute': True,
+                     'config_file': LaunchConfiguration('config')}],
     )
 
     mppi_controller = Node(

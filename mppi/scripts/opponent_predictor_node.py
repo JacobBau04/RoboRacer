@@ -6,7 +6,7 @@ raceline. Designed to subscribe to /opponent/detection_odom from the LiDAR
 detector; it does not detect opponents from LaserScan itself.
 """
 import csv
-from perception_utils import predict_opponent_path
+from perception_utils import load_static_hold_config, predict_opponent_path, update_static_hold
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -120,6 +120,7 @@ class OpponentPredictorNode0(Node):
             'use_profile_speed_fallback': False,
             'stationary_speed_threshold': 0.15,
             'hold_stationary_when_stale': True,
+            'config_file': '',  # MPPI config (mppi/config/*.yaml): static_hold_* come from its opponent_predictor section
             'lateral_offset_alpha': 0.35,
             'lateral_offset_decay_time': 0.3,
             'position_snap_alpha': 1.0,
@@ -134,6 +135,8 @@ class OpponentPredictorNode0(Node):
         for name, default in defaults.items():
             self.declare_parameter(name, default)
         self.refresh_live_params()
+        # static-object hold (CHANGES_12_4.md): set only in the config file, read once at start
+        self.static_hold_time, self.static_hold_radius = load_static_hold_config(self.p('config_file'))
 
         self.input_odom_topic = self.p('input_odom_topic')
         self.estimated_odom_topic = self.p('estimated_odom_topic')
@@ -549,6 +552,7 @@ class OpponentPredictorNode0(Node):
         self.last_projection_distance = proj.distance
         self.last_lateral_error = proj.lateral_error
         self.last_profile_speed = proj.profile_speed
+        update_static_hold(self, x, y, now_sec)  # static-object hold, CHANGES_12_4.md
 
     def make_prediction(self, stale=False):
         return predict_opponent_path(self, stale)
@@ -724,6 +728,7 @@ class OpponentPredictorNode1(Node):
             'use_profile_speed_fallback': False,
             'stationary_speed_threshold': 0.15,
             'hold_stationary_when_stale': True,
+            'config_file': '',  # MPPI config (mppi/config/*.yaml): static_hold_* come from its opponent_predictor section
             'lateral_offset_alpha': 0.35,
             'lateral_offset_decay_time': 0.3,
             'position_snap_alpha': 1.0,
@@ -738,6 +743,8 @@ class OpponentPredictorNode1(Node):
         for name, default in defaults.items():
             self.declare_parameter(name, default)
         self.refresh_live_params()
+        # static-object hold (CHANGES_12_4.md): set only in the config file, read once at start
+        self.static_hold_time, self.static_hold_radius = load_static_hold_config(self.p('config_file'))
 
         self.input_odom_topic = self.p('input_odom_topic')
         self.estimated_odom_topic = self.p('estimated_odom_topic')
@@ -1153,6 +1160,7 @@ class OpponentPredictorNode1(Node):
         self.last_projection_distance = proj.distance
         self.last_lateral_error = proj.lateral_error
         self.last_profile_speed = proj.profile_speed
+        update_static_hold(self, x, y, now_sec)  # static-object hold, CHANGES_12_4.md
 
     def make_prediction(self, stale=False):
         return predict_opponent_path(self, stale)
@@ -1328,6 +1336,7 @@ class OpponentPredictorNode2(Node):
             'use_profile_speed_fallback': False,
             'stationary_speed_threshold': 0.15,
             'hold_stationary_when_stale': True,
+            'config_file': '',  # MPPI config (mppi/config/*.yaml): static_hold_* come from its opponent_predictor section
             'lateral_offset_alpha': 0.35,
             'lateral_offset_decay_time': 0.3,
             'position_snap_alpha': 1.0,
@@ -1342,6 +1351,8 @@ class OpponentPredictorNode2(Node):
         for name, default in defaults.items():
             self.declare_parameter(name, default)
         self.refresh_live_params()
+        # static-object hold (CHANGES_12_4.md): set only in the config file, read once at start
+        self.static_hold_time, self.static_hold_radius = load_static_hold_config(self.p('config_file'))
 
         self.input_odom_topic = self.p('input_odom_topic')
         self.estimated_odom_topic = self.p('estimated_odom_topic')
@@ -1757,6 +1768,7 @@ class OpponentPredictorNode2(Node):
         self.last_projection_distance = proj.distance
         self.last_lateral_error = proj.lateral_error
         self.last_profile_speed = proj.profile_speed
+        update_static_hold(self, x, y, now_sec)  # static-object hold, CHANGES_12_4.md
 
     def make_prediction(self, stale=False):
         return predict_opponent_path(self, stale)

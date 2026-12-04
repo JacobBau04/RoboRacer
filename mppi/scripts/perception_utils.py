@@ -1,6 +1,7 @@
 """ROS-independent timing and motion helpers for the opponent pipeline."""
 from bisect import bisect_left
 from collections import deque
+from dataclasses import replace
 import math
 
 
@@ -65,12 +66,54 @@ class PoseHistory:
                 a[2] + alpha * (b[2] - a[2]), a[3] + alpha * dyaw)
 
 
+STATIC_HOLD_KEYS = ('static_hold_time', 'static_hold_radius')
+
+
+def load_static_hold_config(path):
+    """(static_hold_time, static_hold_radius) from the 'opponent_predictor' section of the MPPI config file
+    (mppi/config/*.yaml, launch arg config:=). They are set only there, so a missing file or value is an error.
+    """
+    if not path:
+        raise ValueError('opponent predictor: no config_file (the launch passes the MPPI config, arg config:=)')
+    import yaml
+    with open(path) as f:
+        section = (yaml.safe_load(f) or {}).get('opponent_predictor') or {}
+    missing = [k for k in STATIC_HOLD_KEYS if k not in section]
+    unknown = [k for k in section if k not in STATIC_HOLD_KEYS]
+    if missing or unknown:
+        raise ValueError(f'config_file {path}: opponent_predictor section: missing {missing}, unknown {unknown}')
+    return max(0.0, float(section['static_hold_time'])), max(0.0, float(section['static_hold_radius']))
+
+
+def update_static_hold(predictor, x, y, t):
+    """Static-object hold (2026-12-04, see CHANGES_12_4.md). Call with every accepted detection.
+
+    The moving-opponent model stays the default. Once an object has stayed within
+    static_hold_radius of one point for static_hold_time, predict_opponent_path holds it
+    where it was last seen. It goes back to the moving model as soon as it leaves that radius.
+    """
+    anchor = getattr(predictor, 'static_anchor', None)
+    last_t = getattr(predictor, 'static_last_t', -math.inf)
+    if (anchor is None or t < last_t or t - last_t > predictor.track_reset_timeout
+            or math.hypot(x - anchor[0], y - anchor[1]) > predictor.static_hold_radius):
+        predictor.static_anchor = (x, y)  # new object, slot reused, or it moved: restart the timer here
+        predictor.static_since = t
+    predictor.static_last_t = t
+    predictor.static_xy = (x, y)
+    predictor.static_hold = t - predictor.static_since >= predictor.static_hold_time
+
+
 def predict_opponent_path(predictor, stale=False):
     """Use the existing track model, holding stationary objects in place.
 
     The predictor supplies track interpolation and pose objects. This shared
     implementation keeps all three opponent slots on the same motion model.
     """
+    if getattr(predictor, 'static_hold', False):
+        # Static-object hold (update_static_hold): every point where the object was last seen.
+        x, y = predictor.static_xy
+        base = predictor.interpolate_track(predictor.s_hat)  # only for the yaw
+        return [replace(base, x=x, y=y, speed=0.0) for _ in range(predictor.prediction_steps + 1)]
     prediction = []
     pred_s = predictor.s_hat
     pred_v = max(0.0, predictor.v_hat)

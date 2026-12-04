@@ -17,6 +17,7 @@ from opponent_detection import Candidate
 from perception_utils import PoseHistory, scan_times
 from ros_stubs import Node, Odometry, PathMsg, Point, Quaternion, Time, load_ros_script
 
+CONFIG = Path(__file__).resolve().parents[1] / 'config' / 'mppi_params.yaml'  # the car's config
 DETECTOR = load_ros_script('opponent_4_car_detector')
 PREDICTOR = load_ros_script('opponent_predictor_node')
 
@@ -60,7 +61,8 @@ class CallbackTests(unittest.TestCase):
         csv.write_text('0;0;0;0;0;2\n20;20;0;0;0;2\n30;20;10;3.14159;0;2\n50;0;10;3.14159;0;2\n')
         Node.overrides = {'waypoint_path': str(csv), 'waypoint_path_absolute': True,
                           'scan_throttle_n': 1, 'scan_stamp_at_end': True,
-                          'max_cluster_points': 600, 'track_min_hits': 2}
+                          'max_cluster_points': 600, 'track_min_hits': 2,
+                          'config_file': str(CONFIG)}  # static_hold_* (CHANGES_12_4.md)
         self.addCleanup(setattr, Node, 'overrides', {})
 
     def detector(self):
@@ -219,6 +221,37 @@ class CallbackTests(unittest.TestCase):
             p.timer_callback()
             xy = [(ps.pose.position.x, ps.pose.position.y) for ps in p.path_pub.messages[-1].poses]
             np.testing.assert_allclose(xy, np.tile([5, .4], (21, 1)))
+
+    def test_static_hold_after_still_time_and_release_on_move(self):
+        # CHANGES_12_4.md: moving model by default; held in place after 0.75 s within 0.5 m.
+        for cls in (PREDICTOR.OpponentPredictorNode0, PREDICTOR.OpponentPredictorNode1,
+                    PREDICTOR.OpponentPredictorNode2):
+            p = cls()
+            jitter = [(0, 0), (.05, -.04), (-.03, .06), (.07, .02), (-.05, -.05), (.02, .07),
+                      (.06, -.03), (-.04, .04), (.03, .01)]
+            for k, (dx, dy) in enumerate(jitter):  # 0.1 s apart, reported speed 1.5 m/s
+                t = 10 + .1 * k
+                p.odom_callback(self.odom(t, x=2 + dx, y=.4 + dy, speed=1.5))
+                self.assertEqual(p.static_hold, t - 10 >= .75 - 1e-9)
+            p.now_seconds = 10.8
+            p.timer_callback()
+            xy = [(ps.pose.position.x, ps.pose.position.y) for ps in p.path_pub.messages[-1].poses]
+            self.assertEqual(len(xy), 21)
+            np.testing.assert_allclose(xy, np.tile([2.03, .41], (21, 1)))  # last detection
+            p.odom_callback(self.odom(10.9, x=2.6, y=.4, speed=1.5))  # 0.6 m from where it stopped
+            self.assertFalse(p.static_hold)
+            p.odom_callback(self.odom(11.0, x=2.6, y=.4, speed=1.5))
+            self.assertFalse(p.static_hold)  # the 0.75 s timer restarted at 10.9 s
+
+    def test_static_hold_values_only_from_config_file(self):
+        Node.overrides['config_file'] = ''
+        with self.assertRaises(ValueError):
+            PREDICTOR.OpponentPredictorNode0()
+        bad = Path(self.tmp.name) / 'bad.yaml'
+        bad.write_text('opponent_predictor:\n  static_hold_time: 0.75\n')  # radius missing
+        Node.overrides['config_file'] = str(bad)
+        with self.assertRaises(ValueError):
+            PREDICTOR.OpponentPredictorNode1()
 
     def test_stationary_threshold_holds_between_updates_and_clock_reset(self):
         p = PREDICTOR.OpponentPredictorNode0()

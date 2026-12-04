@@ -130,3 +130,11 @@ node_options:
   NODE_STEER_POSTMAP_K: 0.0     # understeer gain for the steering post-map; 0 = off (the table is used)
   NODE_SPEED_LOOKAHEAD: 1       # which plan step's speed is sent
   NODE_MPC_SMOOTH: null         # [w_x, w_u, w_du_accel, w_du_steer] or null = off
+
+# Read by opponent_predictor_node.py (the launch passes this file to it as config_file). Set only here: the
+# predictor stops with an error if a value is missing. Static-object hold, see CHANGES_12_4.md: an object that
+# stays within static_hold_radius of one spot for static_hold_time is predicted to stay there; it goes back to
+# the moving-opponent prediction as soon as it is farther than static_hold_radius from that spot.
+opponent_predictor:
+  static_hold_time: 0.75   # [s]; .inf = off (always the moving-opponent prediction)
+  static_hold_radius: 0.5  # [m]; anything slower than radius / time (0.67 m/s) counts as static

@@ -2,12 +2,12 @@
 Car model (from the car reference / TUNING_LOG): kinematic bicycle WB 0.324, wheels turn 0.9x the command,
 steering acts d_act = 0.14 s after the command, pose shows the car d_pose = 0.06 s late (total 0.20 s),
 speed: first-order, kp 5 1/s speeding up, 1 1/s braking. Pose = LiDAR point 0.27 m ahead of the rear axle.
-Usage: python3 mppi_closed_loop.py <seconds per run> <delay_comp> [<delay_comp> ...]"""
+Usage: python3 closed_loop_test.py <seconds per run> <delay_comp> [<delay_comp> ...]"""
 import os, sys, time, math, io, contextlib, bisect
 import numpy as np
-WS = '/home/nvidia/f1tenth_ws'; sys.path.insert(0, os.environ.get('SRC', f'{WS}/src/mppi_car/scripts')); SHARE = f'{WS}/install/mpc/share/mpc/waypoints'
+WS = '/home/nvidia/f1tenth_ws'; SRC_DEFAULT = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'scripts')); sys.path.insert(0, os.environ.get('SRC', SRC_DEFAULT)); SHARE = f'{WS}/install/mpc/share/mpc/waypoints'
 import rclpy
-rclpy.init(args=['--ros-args', '-p', 'wall_map_yaml:=' + os.environ.get('MAP', f'{SHARE}/levine_2nd.yaml'), '-p', 'waypoint_path:=' + os.environ.get('CSV', f'{SHARE}/levine_race.csv'),
+rclpy.init(args=['--ros-args', '-p', 'wall_map_yaml:=' + os.environ.get('MAP', f'{WS}/src/particle_filter_notf/maps/levine_2nd.yaml'), '-p', 'waypoint_path:=' + os.environ.get('CSV', f'{SHARE}/levine_race.csv'),
                  ] + ([] if os.environ.get('ORIG') else ['-p', 'pose_offset:=0.27', '-p', 'delay_comp:=0.20']))
 from nav_msgs.msg import Odometry
 import mppi_node as M
@@ -17,7 +17,7 @@ print(f'MAX_SPEED {M.MPPIConfig().MAX_SPEED} MAX_STEER {M.MPPIConfig().MAX_STEER
 OUT = sys.stderr
 E = lambda k, d: float(os.environ.get(k, d))
 WB, GAIN, D_ACT, D_POSE, KP_UP, KP_DN, LIDAR = E('WB',0.324), E('GAIN',0.9), E('D_ACT',0.14), E('D_POSE',0.06), E('KP_UP',5.0), E('KP_DN',1.0), E('LIDAR',0.27)
-print(f'src {os.environ.get("SRC","mppi_car")}, config MAX_SPEED/STEER from module; car: WB {WB} gain {GAIN} d_act {D_ACT} d_pose {D_POSE} kp {KP_UP}/{KP_DN} lidar {LIDAR}', file=sys.stderr)
+print(f'src {os.environ.get("SRC", SRC_DEFAULT)}, config MAX_SPEED/STEER from module; car: WB {WB} gain {GAIN} d_act {D_ACT} d_pose {D_POSE} kp {KP_UP}/{KP_DN} lidar {LIDAR}', file=sys.stderr)
 
 with contextlib.redirect_stdout(io.StringIO()):
     node = M.MPPI()
@@ -53,7 +53,7 @@ DIAG = {'ess': [], 'hit': []}
 _orig_step = M.mppi_step
 def _diag_step(*a, **k):
     r = _orig_step(*a, **k)
-    U, paths, c0, _ = r
+    U, paths, c0 = r[:3]   # mppi_step returns 4 values in older copies, 5 here (adds ESS)
     c0 = np.asarray(c0); cfg = node.config
     nrm = (c0 - c0.min()) / (c0.max() - c0.min() + 1e-6); w = np.exp(-(nrm - nrm.min()) / cfg.LAMBDA); w /= w.sum()
     DIAG['ess'].append(1.0 / np.sum(w ** 2) / len(w))
