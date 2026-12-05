@@ -35,8 +35,8 @@ map_server:
   ros__parameters:
     # assuming map file is in particle_filter/maps
     # map: 'race3'
-
-    map: 'levine_2nd'
+    map: 'race3_final'    # 2026-12-05 new race3 map (was bodek); NOT in race3's frame
+    # map: 'levine_2nd'
     # map: 'race1_cleaned_fixed'
     # map: 'race2_remapped_edited'
 
