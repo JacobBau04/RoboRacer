@@ -265,6 +265,30 @@ class MPPIConfig:
     ST_TIRE_SAT: bool = True       # True: tyre force capped at mu * load (conservative); False: purely linear tyres
     ST_SUBSTEPS: int = 4           # integration sub-steps per DT (the tyre dynamics are stiff at low speed)
 
+    # ---- OPPONENT COST MODE (2026-12-04). Where the opponent positions in the opponent cost come from:
+    #   'predicted' : the opponent_predictor node's paths (/opponents/predicted_path_i), time-aligned with the
+    #                 plan (step k vs predicted step k). The behaviour before 2026-12-04 (default).
+    #   'static'    : opponent_cost_static. The opponent's current position from the detector
+    #                 (/opponents/detection_odom_i), no time alignment: every plan point is costed against
+    #                 where the opponent is now (a fixed bubble).
+    #   'kinematic' : opponent_cost_kinematic with predict_opponent_kinematic. Detector position + a
+    #                 velocity estimated from successive detections; constant-velocity prediction over
+    #                 OPP_KIN_STEPS steps of DT (from the plan's start time, i.e. including delay_comp).
+    #                 OPP_KIN_ALIGN 'aligned': plan step k vs predicted step k (beyond the last predicted step
+    #                 the opponent is held at its last predicted position); 'swept': every plan point vs the
+    #                 nearest predicted position (the opponent's short future path as one obstacle, no timing).
+    # All modes use the same bubble as before: OPP_BODY / OPP_BODY_R / OPPONENT_BUBBLE / CAR_RADIUS, weighted
+    # by OPPONENT_AVOIDANCE_PENALTY. The follow cap and the d-weight ramp read the same opponent positions.
+    OPP_COST_MODE: str = 'predicted'   # 'predicted', 'static' or 'kinematic'
+    OPP_KIN_STEPS: int = 4             # kinematic: predicted steps of DT (4 x 0.1 s = 0.4 s ahead)
+    OPP_KIN_ALIGN: str = 'aligned'     # kinematic: 'aligned' or 'swept'
+    OPP_KIN_AFTER: str = 'hold'        # kinematic 'aligned', plan steps after OPP_KIN_STEPS: 'hold' = the opponent stays at its
+                                       # last predicted position (conservative; also costs following it at equal speed),
+                                       # 'drop' = no opponent cost after the short prediction
+    OPP_KIN_VEL_ALPHA: float = 0.5     # kinematic: velocity smoothing, weight of the newest estimate (1 = no smoothing)
+    OPP_KIN_VMAX: float = 6.0          # kinematic: cap on the estimated opponent speed [m/s] (detection noise)
+    OPP_RAW_TIMEOUT: float = 0.3       # static/kinematic: ignore a detection older than this [s]
+
 def dynamics(x, u, cfg):
     """
     Kinematic bicycle model f(x, u) of a single state (README Section II.a)
@@ -639,6 +663,46 @@ def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
 
         return (clearance_violation_0 ** 2) + (clearance_violation_1 **2) + (clearance_violation_2 **2)
 
+    # ---- 2026-12-04: opponent cost modes (cfg.OPP_COST_MODE, see MPPIConfig) ----------------------------------
+    def _ego_points_and_threshold(X):
+        """The ego points checked against an opponent and the bubble radius, as in opponent_avoidance:
+        with OPP_BODY the rear axle, middle and front (radius OPP_BODY_R + OPPONENT_BUBBLE), else the rear
+        axle only (CAR_RADIUS + OPPONENT_BUBBLE). Each point array: plan steps 1..H, shape (H, 2)."""
+        ego_xy = X[1:, :2]
+        if cfg.OPP_BODY:
+            head = jnp.stack([jnp.cos(X[1:, 2]), jnp.sin(X[1:, 2])], axis=1)
+            return [ego_xy + head * off for off in (0.0, 0.21, 0.42)], cfg.OPP_BODY_R + cfg.OPPONENT_BUBBLE
+        return [ego_xy], cfg.CAR_RADIUS + cfg.OPPONENT_BUBBLE
+
+    def opponent_cost_static(X, opponent_xy_0, opponent_xy_1, opponent_xy_2):
+        """'static': every plan point against each opponent's CURRENT position (row 0), no time alignment.
+        Cost per plan step = sum over opponents of max(0, bubble - distance)^2."""
+        pts, thr = _ego_points_and_threshold(X)
+        total = jnp.zeros(X.shape[0] - 1)
+        for o in (opponent_xy_0, opponent_xy_1, opponent_xy_2):
+            here = o[0]                                                     # current position, shape (2,)
+            dmin = jnp.min(jnp.stack([jnp.linalg.norm(q - here, axis=1) for q in pts]), axis=0)
+            total = total + jnp.maximum(thr - dmin, 0.0) ** 2
+        return total
+
+    def opponent_cost_kinematic(X, opponent_xy_0, opponent_xy_1, opponent_xy_2):
+        """'kinematic': against the constant-velocity prediction (predict_opponent_kinematic: row k = the
+        opponent at plan step k + 1, held after OPP_KIN_STEPS).
+        'aligned': plan step k vs predicted step k. 'swept': every plan point vs the nearest of the
+        OPP_KIN_STEPS predicted positions (the opponent's short future path as a fixed obstacle)."""
+        pts, thr = _ego_points_and_threshold(X)
+        n = max(1, min(cfg.OPP_KIN_STEPS, cfg.H))
+        total = jnp.zeros(X.shape[0] - 1)
+        for o in (opponent_xy_0, opponent_xy_1, opponent_xy_2):
+            if cfg.OPP_KIN_ALIGN == 'swept':
+                path = o[:n]                                                  # (n, 2)
+                d = jnp.stack([jnp.min(jnp.linalg.norm(q[:, None, :] - path[None, :, :], axis=2), axis=1)
+                               for q in pts])                                 # (points, H)
+            else:
+                d = jnp.stack([jnp.linalg.norm(q - o, axis=1) for q in pts])  # step k vs row k
+            total = total + jnp.maximum(thr - jnp.min(d, axis=0), 0.0) ** 2
+        return total
+
     def accelleration_delta(U):
         """
         Penalty for jerky accelleration
@@ -707,7 +771,12 @@ def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
 
     heading_cost = heading_error(X, ref) * cfg.HEADING_PENALTY
 
-    opponent_cost = opponent_avoidance(X, opponent_xy_0,opponent_xy_1,opponent_xy_2,cfg) * cfg.OPPONENT_AVOIDANCE_PENALTY
+    if cfg.OPP_COST_MODE == 'static':          # 2026-12-04: current positions, no time alignment
+        opponent_cost = opponent_cost_static(X, opponent_xy_0, opponent_xy_1, opponent_xy_2) * cfg.OPPONENT_AVOIDANCE_PENALTY
+    elif cfg.OPP_COST_MODE == 'kinematic':     # 2026-12-04: own short constant-velocity prediction
+        opponent_cost = opponent_cost_kinematic(X, opponent_xy_0, opponent_xy_1, opponent_xy_2) * cfg.OPPONENT_AVOIDANCE_PENALTY
+    else:                                      # 'predicted': the predictor node's paths (unchanged)
+        opponent_cost = opponent_avoidance(X, opponent_xy_0,opponent_xy_1,opponent_xy_2,cfg) * cfg.OPPONENT_AVOIDANCE_PENALTY
 
     wall_cost = wall_avoidance(X,wall_env,cfg) * cfg.WALL_AVOIDANCE_PENALTY
 
@@ -1297,6 +1366,13 @@ class MPPI(Node):
         self.opponent_sub_0 = self.create_subscription(Path,'/opponents/predicted_path_0',self.opponent_callback_0,qos_profile_sensor_data)
         self.opponent_sub_1 = self.create_subscription(Path,'/opponents/predicted_path_1',self.opponent_callback_1,qos_profile_sensor_data)
         self.opponent_sub_2 = self.create_subscription(Path,'/opponents/predicted_path_2',self.opponent_callback_2,qos_profile_sensor_data)
+        # 2026-12-04: raw detector positions per opponent slot, for OPP_COST_MODE 'static' / 'kinematic'
+        # (slot i keeps its identity until the detector's track times out)
+        self.raw_opp = [None, None, None]   # per slot: dict(t, xy, stamp, v) or None
+        self.raw_opp_subs = [
+            self.create_subscription(Odometry, f'/opponents/detection_odom_{i}',
+                                     (lambda msg, i=i: self.raw_detection_callback(i, msg)), qos_profile_sensor_data)
+            for i in range(3)]
         self.wall_distance_pub_ = self.create_publisher(
             Float32MultiArray,
             '/mppi/wall_distances',
@@ -1428,6 +1504,18 @@ class MPPI(Node):
         for _k, _v in _file_cfg.items():
             if _k not in {f.name for f in _dc.fields(MPPIConfig)}:
                 object.__setattr__(self.config, _k, _v)
+        # 2026-12-04: reject misspelled mode names instead of silently using another mode
+        if self.config.OPP_COST_MODE not in ('predicted', 'static', 'kinematic'):
+            raise ValueError(f"OPP_COST_MODE must be 'predicted', 'static' or 'kinematic', got {self.config.OPP_COST_MODE!r}")
+        if self.config.OPP_KIN_ALIGN not in ('aligned', 'swept'):
+            raise ValueError(f"OPP_KIN_ALIGN must be 'aligned' or 'swept', got {self.config.OPP_KIN_ALIGN!r}")
+        if self.config.OPP_KIN_AFTER not in ('hold', 'drop'):
+            raise ValueError(f"OPP_KIN_AFTER must be 'hold' or 'drop', got {self.config.OPP_KIN_AFTER!r}")
+        if self.config.DYN_MODEL not in ('kinematic', 'st'):
+            raise ValueError(f"DYN_MODEL must be 'kinematic' or 'st', got {self.config.DYN_MODEL!r}")
+        self.get_logger().info(f'OPPONENT COST MODE {self.config.OPP_COST_MODE}'
+                               + (f' (steps {self.config.OPP_KIN_STEPS}, {self.config.OPP_KIN_ALIGN})'
+                                  if self.config.OPP_COST_MODE == 'kinematic' else ''))
         self.get_logger().info(f'HOUSTON NIGHT overrides: {_ov} node: {self.night_node} '
                                f'| MAX_STEER {self.config.MAX_STEER} MAX_SPEED {self.config.MAX_SPEED} WEIGHTING {self.config.WEIGHTING} '
                                f'PER_STEP {self.config.WEIGHT_PER_STEP} CORR {self.config.STEER_NOISE_CORR}')
@@ -1604,6 +1692,59 @@ class MPPI(Node):
         self.opponent_path_time_1 = (
                     self.get_clock().now().nanoseconds * 1e-9
                 )  
+    # ---- 2026-12-04: raw detections + kinematic predictor (OPP_COST_MODE 'static' / 'kinematic') ------------
+    def raw_detection_callback(self, slot, msg):
+        """Latest detector position of opponent `slot`, and a smoothed velocity from successive detections
+        (finite difference over the scan stamps, exponential smoothing OPP_KIN_VEL_ALPHA, capped at OPP_KIN_VMAX)."""
+        xy = np.array([msg.pose.pose.position.x, msg.pose.pose.position.y], dtype=np.float64)
+        if not np.isfinite(xy).all():
+            return
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        now = self.get_clock().now().nanoseconds * 1e-9
+        prev = self.raw_opp[slot]
+        v = np.zeros(2)
+        if prev is not None:
+            dt = stamp - prev['stamp']
+            if dt <= 0.0:                       # same or older scan: keep the stored state
+                return
+            if dt < 0.5:                        # consecutive detections: update the velocity estimate
+                a = float(np.clip(self.config.OPP_KIN_VEL_ALPHA, 0.0, 1.0))
+                v_new = (xy - prev['xy']) / dt
+                v = v_new if not prev.get('has_v') else a * v_new + (1.0 - a) * prev['v']   # first difference: no smoothing from 0
+                speed = float(np.hypot(*v))
+                if speed > self.config.OPP_KIN_VMAX:
+                    v = v * (self.config.OPP_KIN_VMAX / speed)
+        has_v = prev is not None and 0.0 < stamp - prev['stamp'] < 0.5
+        self.raw_opp[slot] = {'t': now, 'stamp': stamp, 'xy': xy, 'v': v, 'has_v': has_v}
+
+    def predict_opponent_kinematic(self, det, now):
+        """Constant-velocity prediction of one opponent, as an (H, 2) array aligned with the plan: row k =
+        its position at plan step k + 1, i.e. delay_comp + (k + 1) * DT after now (the plan starts from the
+        pose predicted delay_comp ahead), plus the age of the detection. Rows after OPP_KIN_STEPS hold the
+        last predicted position."""
+        H, dt = self.config.H, self.config.DT
+        n = max(1, min(int(self.config.OPP_KIN_STEPS), H))
+        age = max(0.0, now - det['t'])
+        steps = np.minimum(np.arange(1, H + 1), n)                  # 1..n, then held at n
+        tau = age + self.delay_comp + steps * dt                     # seconds after the detection
+        rows = (det['xy'][None, :] + tau[:, None] * det['v'][None, :]).astype(np.float32)
+        if self.config.OPP_KIN_AFTER == 'drop':                      # no opponent after the short prediction
+            rows[n:] = 1000.0
+        return rows
+
+    def raw_opponent_arrays(self, now):
+        """The three (H, 2) opponent arrays for OPP_COST_MODE 'static' (current position repeated) or
+        'kinematic' (predict_opponent_kinematic); a slot without a recent detection is parked far away."""
+        out = []
+        for det in self.raw_opp:
+            if det is None or not (0.0 <= now - det['t'] <= self.config.OPP_RAW_TIMEOUT):
+                out.append(jnp.full((self.config.H, 2), 1000.0, dtype=jnp.float32))
+            elif self.config.OPP_COST_MODE == 'static':
+                out.append(jnp.asarray(np.repeat(det['xy'][None, :], self.config.H, axis=0), dtype=jnp.float32))
+            else:
+                out.append(jnp.asarray(self.predict_opponent_kinematic(det, now), dtype=jnp.float32))
+        return out
+
     def opponent_callback_2(self,msg):
         if len(msg.poses) ==0:
             self.opponent_path_time_2 = None
@@ -1651,20 +1792,24 @@ class MPPI(Node):
             return cap
         now = self.get_clock().now().nanoseconds * 1e-9
         s_ego = self.raceline_s(ego_xy)
-        for xy, t in ((self.opponent_xy_0, self.opponent_path_time_0),
-                      (self.opponent_xy_1, self.opponent_path_time_1),
-                      (self.opponent_xy_2, self.opponent_path_time_2)):
-            if t is None or not (0 <= now - t <= self.opponent_timeout):
-                continue
-            o = np.asarray(xy)
+        if cfg.OPP_COST_MODE in ('static', 'kinematic'):   # 2026-12-04: detector positions + velocity estimate
+            opps = [(np.asarray(d['xy'])[None, :], float(np.hypot(*d['v']))) for d in self.raw_opp
+                    if d is not None and 0 <= now - d['t'] <= cfg.OPP_RAW_TIMEOUT]
+        else:
+            opps = [(np.asarray(xy), None) for xy, t in ((self.opponent_xy_0, self.opponent_path_time_0),
+                                                         (self.opponent_xy_1, self.opponent_path_time_1),
+                                                         (self.opponent_xy_2, self.opponent_path_time_2))
+                    if t is not None and 0 <= now - t <= self.opponent_timeout]
+        for o, v_opp in opps:
             if np.abs(o).max() >= 900.0:
                 continue
             ds = (self.raceline_s(o[0]) - s_ego + self.ref_len / 2) % self.ref_len - self.ref_len / 2
             gap = ds - cfg.EGO_FRONT_M - cfg.OPP_HALF_M            # our front -> its rear
             if gap < 0.0:                                          # alongside or behind us: no cap
                 continue
-            n = min(5, len(o) - 1)
-            v_opp = float(np.sum(np.linalg.norm(np.diff(o[:n + 1], axis=0), axis=1)) / (n * cfg.DT))
+            if v_opp is None:                                      # predictor path: speed from its first steps
+                n = min(5, len(o) - 1)
+                v_opp = float(np.sum(np.linalg.norm(np.diff(o[:n + 1], axis=0), axis=1)) / (n * cfg.DT))
             v_c = v_opp + cfg.FOLLOW_MARGIN
             need = max(0.0, v_ego ** 2 - v_c ** 2) / (2.0 * cfg.FOLLOW_DECEL) + cfg.FOLLOW_BUFFER_M
             if gap <= need:
@@ -1835,6 +1980,8 @@ class MPPI(Node):
             and 0 <= now - self.opponent_path_time_2 <= self.opponent_timeout
             else inactive
         )
+        if self.config.OPP_COST_MODE in ('static', 'kinematic'):   # 2026-12-04: detector positions instead
+            opponent_xy_0, opponent_xy_1, opponent_xy_2 = self.raw_opponent_arrays(now)
 
         # FRENET_PLAN step 9: the d weight for this callback (float32 array: no recompile)
         w_d, self.last_opp_gap = self.d_weight(np.asarray(vehicle_state[:2]),

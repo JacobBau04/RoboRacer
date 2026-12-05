@@ -124,6 +124,24 @@ mppi_config:
   ST_TIRE_SAT: true       # cap tyre force at ST_MU * load
   ST_SUBSTEPS: 4          # integration sub-steps per DT
 
+  # ---- OPPONENT COST MODE (added 2026-12-04). Where the opponent cost gets the opponent positions from:
+  #   'predicted' : the opponent_predictor node's paths, time-aligned with the plan (the behaviour before 2026-12-04)
+  #   'static'    : the opponent's CURRENT detected position only; every plan point is costed against it (no timing)
+  #   'kinematic' : own constant-velocity prediction from successive detections, OPP_KIN_STEPS x DT ahead
+  #                 OPP_KIN_ALIGN 'aligned': plan step k vs predicted step k;  'swept': every plan point vs the
+  #                 nearest predicted position (the opponent's next ~0.4 s of path as one obstacle, no timing)
+  #                 OPP_KIN_AFTER (aligned only): 'hold' = opponent stays at its last predicted spot for the rest of
+  #                 the plan (conservative; also costs following it at equal speed), 'drop' = no cost afterwards
+  # All modes use the same bubble (OPP_BODY / OPP_BODY_R / OPPONENT_BUBBLE) and OPPONENT_AVOIDANCE_PENALTY.
+  # 'static' / 'kinematic' read /opponents/detection_odom_0..2 (the detector), not the predictor.
+  OPP_COST_MODE: 'predicted'  # 'predicted', 'static' or 'kinematic'
+  OPP_KIN_STEPS: 4            # kinematic: prediction steps of DT (4 x 0.1 s = 0.4 s)
+  OPP_KIN_ALIGN: 'aligned'    # kinematic: 'aligned' or 'swept'
+  OPP_KIN_AFTER: 'hold'       # kinematic aligned: 'hold' or 'drop'
+  OPP_KIN_VEL_ALPHA: 0.5      # kinematic: velocity smoothing (weight of the newest estimate; 1 = none)
+  OPP_KIN_VMAX: 6.0           # kinematic: cap on the estimated opponent speed [m/s]
+  OPP_RAW_TIMEOUT: 0.3        # static/kinematic: ignore detections older than this [s]
+
 node_options:
   NODE_STEER_POSTMAP_TABLE: null  # ST-TUNED 2026-12-03 (the 'st' model includes understeer; kinematic: [[0, 1.0], [1.5, 1.0], [1.8, 0.93], [2.1, 0.8], [2.6, 0.74], [3.0, 0.72], [10, 0.72]])
   NODE_MIN_START_SPEED: 0.45  # min speed command from rest [m/s]; 0 = off
