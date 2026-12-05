@@ -90,3 +90,54 @@ after the next run.
 it has no effect). The Python detector (`detector:=python`, `opponent_4_car_detector.py`) still uses 0.18.
 
 **Tested:** not yet; the C++ detector needs a rebuild (`colcon build --packages-select mppi`).
+
+## 2026-12-05 ~10:40: new race3 map `race3_final` (was the user's `bodek` map)
+- **What:** added `mppi_bringup/maps/race3_final.{pgm,yaml}` (renamed from bodek, `image:` line fixed) and an identical
+  copy in `particle_filter/maps/`; `particle_filter/config/localize.yaml` map `levine_2nd` -> `race3_final`.
+  Old `race3` maps untouched.
+- **Why:** the race3 track changed; needed for the steering-map test (`~/data/system_id/steering_map`) and MPPI.
+- **Tested:** md5 of both copies match; the map loads in the steering test's room check (best start on the right side: rear
+  axle x 14.9, y 1.7, heading 105 deg). Needs `colcon build --symlink-install --packages-select particle_filter mppi_bringup`.
+- **WARNING:** race3_final is NOT in race3's frame (walls 0.86 m apart at identity; best fit ~-3.6 deg, ~9.7 m shift).
+  The race3 racelines/waypoints in `mppi_bringup/waypoints/race3/` are in the OLD frame: don't race them on race3_final.
+
+## 2026-12-05: race3_final min-curvature raceline `race3_final/race3_final_s36_m40_mu35.csv`
+- **What:** added `mppi_bringup/waypoints/race3_final/race3_final_s36_m40_mu35.csv`, the first raceline in race3_final's
+  frame. Same settings as the 12-02 Houston line `race3/race3_s36_m40_mu35.csv` (max_steer 0.36, safety_margin 0.40,
+  mu 0.35, a_x 3.2, a_brake 3.0, v_max 3, ds 0.3/0.1, sigma 0.06, 10 iterations). Made in `~/f1tenth_ws/src/min_curv_raceline`:
+  seed `make_centerline/make_seed_from_map.py` (map alone, counter-clockwise = +x along the bottom straight) ->
+  `make_centerline.py --track race2 --map <race3_final.yaml> --seed race3_final_seed.csv --name race3_final`
+  (noise specks cleared; no openings to close: the free space is one loop around one island) ->
+  `config/params_race3_final_s36_m40_mu35.yaml`.
+- **Why:** the race3 lines are in the old frame (entry above); needed to drive MPPI on race3_final.
+- **Line:** 65.9 m, predicted lap 23.7 s, 1.73-3.0 m/s, start/finish (0.63, -0.30) on the bottom straight. Wall clearance on
+  the real map >= 0.559 m (= the 12-02 line). The tight S at the left end (s 45-53 m, short wall end + left hook) is at the
+  0.36 rad curvature limit with kinks in kappa (max dkappa/ds 3.7 vs 1.2 on the 12-02 line); kappa is unused by MPPI with
+  LAMBDA_KAPPA / STEER_STD_KAPPA / STEER_MEAN_FF = 0, it only makes the speed reference dip 2.0 -> 1.73 m/s there.
+  9 columns (+ wall widths): MPPI, predictor and detector read by position, first 6 only.
+- **Tested:** offline only (clearance, closure, heading, column format). Not built, not driven. Needs
+  `colcon build --symlink-install --packages-select mppi_bringup` (new folder).
+
+## 2026-12-05 ~14:00: speed command option `NODE_SPEED_ANCHOR` ('measured' default = unchanged, 'previous' = new)
+- **Problem:** run 2026-12-05_12-24-14 (race3_final, st, v_max 3) entered the top-left hairpin 0.67-0.87 m/s above the
+  raceline speed every lap (lap 2: 3.02 vs 2.15 m/s, ran 2.1 m wide, scraped the chicane wall tip). In laps 1/3 MPPI's plan
+  braked to within 0.2-0.3 m/s of the line, but the car realised only ~1/3 of it (-0.47 vs -1.48 m/s^2 median, 35 cycles).
+  Not a slow VESC: an output-error fit of wheel speed vs /drive (3-fold, held out) gives a = 11.5 (v_cmd - v) (tau 0.09 s);
+  up/down gains, dead time, lag, clip/knee (1C form), cornering drag gave no better fit. Cause: v_cmd = v_meas + a * DT is
+  published ~80 ms into an ~87 ms cycle, so at the next cycle v_meas is still +0.03 m/s above the previous command (+0.05
+  more: the 1A speed reads high when braking), and each command undoes about half of the previous step.
+- **Change:** `mppi_node.py`: node option `NODE_SPEED_ANCHOR` ('measured' | 'previous', default 'measured') and
+  `NODE_SPEED_ANCHOR_GUARD` (0.8 m/s); pure function `anchored_speed_command()`; 'previous' sends
+  v_cmd = previous v_cmd + a * (time since it), within +-guard of v_meas, back to the original rule after /teleop traffic
+  (subscribed only in 'previous'), a gap > 0.3 s, or below 0.3 m/s; refuses NODE_SPEED_LOOKAHEAD > 1 with it. Logs
+  `SPEED ANCHOR: ...` at start. `config/mppi_params.yaml` node_options: the two keys ('measured', 0.8).
+- **Why this fix:** it removes the stale anchor instead of raising a gain (v_meas + a * 0.26 or NODE_SPEED_LOOKAHEAD 3
+  compensate only at one acceleration and over-ask 25-40 % elsewhere). Simulated with the fitted car and the node's
+  timing it realises the planned acceleration from -3 to +3 m/s^2 within 1 %; the original rule reproduces the car's
+  -0.45 m/s^2 for -1.5 planned.
+- **Files:** `mppi/scripts/mppi_node.py`, `mppi/config/mppi_params.yaml`, new `mppi/test/test_speed_anchor.py`. The same code
+  and keys were also put in `RoboRacer_B_est_mf` (COLCON_IGNOREd), so the switch is there after the st_mf swap.
+- **Tested:** `python3 mppi/test/test_speed_anchor.py` 10/10 OK. Real node + fake car on ROS_DOMAIN_ID 88 (fitted speed loop,
+  0.12 s steering delay, +0.054 m/s braking bias), race3_final from s 37 m, mode switched in the config file: 'measured'
+  reached s 44.8 at 2.73 m/s vs line 2.15 (+0.58, like the car), 'previous' at 2.12 (-0.03); no errors; same max lateral
+  error (0.58 m) and closest wall (0.10 m, fake car) in both. NOT driven on the car yet.

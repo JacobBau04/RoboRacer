@@ -138,7 +138,7 @@ mppi_config:
   TRACK_LAG_PENALTY: 0.25  # FRENET_PLAN step 10 (B-T3) tried 0.5: solo lap -0.28 s (17.66 -> 17.38), but opponent wall time 18 -> 31 s/run (p = 0.52); kept 0.25
   FRENET_EXACT: true
   HEADING_PENALTY: 0.2
-  VELOCITY_PENALTY: 1
+  VELOCITY_PENALTY: 3  # Jacob 2026-12-05 (was 1), as mppi_params.yaml
   PROGRESS_PENALTY: 0
   TRACK_DEVIATION_PENALTY: 0.25  # unused since FRENET_PLAN step 6: split into the two below
 
@@ -218,6 +218,8 @@ node_options:
   NODE_STEER_POSTMAP_K: 0.0     # understeer gain for the steering post-map; 0 = off (the table is used)
   NODE_SPEED_LOOKAHEAD: 1       # which plan step's speed is sent
   NODE_MPC_SMOOTH: null         # [w_x, w_u, w_du_accel, w_du_steer] or null = off
+  NODE_SPEED_ANCHOR: 'previous'  # Jacob 2026-12-05, as mppi_params.yaml: chain speed commands (see mppi_node.py NODE_DEFAULTS)
+  NODE_SPEED_ANCHOR_GUARD: 0.8   # [m/s] 'previous' only: the command never differs from the measured speed by more
 
 # Read by opponent_predictor_node.py (the launch passes this file to it as config_file). Set only here: the
 # predictor stops with an error if a value is missing. Static-object hold, see CHANGES_12_4.md: an object that
