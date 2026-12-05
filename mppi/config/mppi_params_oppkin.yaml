@@ -188,7 +188,7 @@ mppi_config:
   OPP_KIN_AFTER: 'drop'  # OPPKIN 2026-12-05 (mppi_params.yaml: 'hold'). 'hold' got stuck behind slow opponents
   OPP_KIN_FIT_WINDOW: 0.8  # OPPKIN 2026-12-05 (mppi_params.yaml: 0.6). car 11-30 logs: static objects read as moving less often with 0.8 s
   OPP_KIN_FIT_MIN_POINTS: 4    # kinematic: fewer detections in the window = straight-line fit, no turn rate
-  OPP_KIN_VMAX: 6.0           # kinematic: cap on the estimated opponent speed [m/s]
+  OPP_KIN_VMAX: 8.0           # kinematic: cap on the estimated opponent speed [m/s]
   OPP_KIN_YAWRATE_MAX: 2.0     # ctrv: cap on the estimated turn rate [rad/s]
   OPP_KIN_YAWRATE_VMIN: 0.7  # OPPKIN 2026-12-05 (mppi_params.yaml: 0.3). car: static objects read up to ~0.65 m/s from detection jitter
 
