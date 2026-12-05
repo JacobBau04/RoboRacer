@@ -2,9 +2,10 @@
 
 Start these first, each in its own terminal:
     ros2 launch f1tenth_stack bringup_launch.py
-    ros2 launch particle_filter localize_launch.py      # localize.yaml map: 'race3'
+    ros2 launch state_estimation estimation_launch.py   # localize.yaml map: 'race3'; estimator from the config file
 then:
     ros2 launch mppi race3_real_launch.py
+    ros2 launch mppi race3_real_launch.py estimator:=1A         # one-run override of the config file's estimator
     ros2 launch mppi race3_real_launch.py raceline:=race3/<other>.csv
     ros2 launch mppi race3_real_launch.py config:=/abs/path/my_params.yaml   # default: mppi/config/mppi_params.yaml
     ros2 launch mppi race3_real_launch.py detector:=python
@@ -12,19 +13,26 @@ then:
     ros2 launch mppi race3_real_launch.py scan_stamp_at_end:=false  # first-beam driver stamps
 With the run recorder: race3_real_debug_launch.py (includes this file).
 
+ESTIMATOR SWITCH (RoboRacer_B_est, 2026-12-04): 'estimator: pf | 1A' in the config file (the
+same file estimation_launch.py reads). It sets the pose topic, pose_offset, delay_comp and the
+detector's laser_x_offset (state_estimation/config/estimators/<name>.yaml, 'mppi' section):
+    pf : /pf/pose/odom (LiDAR),         pose_offset 0.27, delay_comp 0.20, laser_x_offset 0.0
+    1A : /state_estimate (rear axle),   pose_offset 0.0,  delay_comp 0.14, laser_x_offset 0.27
+Before starting anything it checks the ROS graph: if the running localization is the other
+estimator (or none), the launch stops with an error. check_estimator:=false skips the check.
+
 Same nodes as sim_lev_blocked_launch.py; what differs on the car:
-  - pose: the particle filter's /pf/pose/odom. It is the LiDAR (0.27 m ahead of the rear
-    axle) and its frame_id is '/map'. The sim's /ego_racecar/odom is the rear axle, 'map'.
-  - mppi_node: pose_offset 0.27, delay_comp 0.20, as on Levine (lev_real_launch.py).
-    Both default to 0 (= sim).
-  - detector: laser_x_offset 0.0, because the pose already is the LiDAR (the sim needs
-    0.275). Both implementations normalize '/map' and 'map' when checking frames.
+  - pose: from the estimator (above). The particle filter's /pf/pose/odom is the LiDAR
+    (0.27 m ahead of the rear axle). The sim's /ego_racecar/odom is the rear axle, 'map'.
+  - mppi_node: pose_offset and delay_comp from the estimator. Both default to 0 (= sim).
+  - detector: laser_x_offset from the estimator (the sim needs 0.275). Both implementations
+    normalize '/map' and 'map' when checking frames.
   - scan_stamp_at_end defaults true to match the earlier SICK real-car setup;
     confirm with a car bag. beam_time_offset is an optional clock correction [s].
 """
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, TimerAction
+from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction, TimerAction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
@@ -36,7 +44,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 #   race3_raceline.csv at 3 m/s (no faster line was tested at 0.35). raceline:=<file> always wins.
 #   Back to the 2026-11-30 behaviour: night_cfg:=<OLD_BEHAVIOUR_CFG in mppi_node.py> max_steer:=0.35 v_max:=3
 
-PF_POSE = '/pf/pose/odom'   # particle filter pose (LiDAR), frame '/map'
+# The pose topic now comes from the estimator switch (see the docstring); the particle filter's is '/pf/pose/odom'.
 
 
 def generate_launch_description():
@@ -68,6 +76,12 @@ def generate_launch_description():
                                       description='true: LiDAR stamp marks last beam; false: first beam')
     beam_offset_arg = DeclareLaunchArgument('beam_time_offset', default_value='0.0',
                                             description='add this many seconds to LiDAR beam times')
+    estimator_arg = DeclareLaunchArgument(
+        'estimator', default_value='',
+        description="pf | 1A | 1B; '' = the 'estimator' key of the config file (default pf)")
+    check_arg = DeclareLaunchArgument(
+        'check_estimator', default_value='true',
+        description='true: stop unless the running localization matches the estimator')
     map_yaml = PathJoinSubstitution([bringup_share, 'maps', [LaunchConfiguration('map'), '.yaml']])
     # MPPI, the detector and the predictor all read the same raceline file
     ms, vm = LaunchConfiguration('max_steer'), LaunchConfiguration('v_max')
@@ -77,6 +91,40 @@ def generate_launch_description():
     max_speed = PythonExpression(["3.0 if float('", ms, "') < 0.37 else float('", vm, "')"])
     csv_path = PathJoinSubstitution([bringup_share, 'waypoints', raceline])
 
+    return LaunchDescription([
+        map_arg,
+        max_steer_arg,
+        v_max_arg,
+        night_arg,
+        raceline_arg,
+        config_arg,
+        detector_arg,
+        controller_arg,
+        stamp_arg,
+        beam_offset_arg,
+        estimator_arg,
+        check_arg,
+        OpaqueFunction(function=_nodes, args=[csv_path, map_yaml, max_speed]),
+    ])
+
+
+def _nodes(context, csv_path, map_yaml, max_speed):
+    """Detector, predictor and MPPI with the pose settings of the selected estimator."""
+    from state_estimation import estimators
+    a = context.launch_configurations
+    config = a['config']
+    name, source = estimators.resolve(a['estimator'], config)
+    est = estimators.load(name)
+    m = est['mppi']
+    pose_topic = m['pose_topic']
+    log = [LogInfo(msg=f"[race3_real] estimator {name} (from {source}): pose {pose_topic}, "
+                       f"pose_offset {m['pose_offset']}, delay_comp {m['delay_comp']}, "
+                       f"detector laser_x_offset {m['detector_laser_x_offset']}")]
+    if a['check_estimator'].lower() == 'true':
+        log.append(LogInfo(msg=estimators.check_running(est)))   # raises (launch stops) on a mismatch
+    else:
+        log.append(LogInfo(msg='[race3_real] check_estimator false: NOT checking the running localization'))
+
     opponent_detector = Node(
         package='mppi',
         executable=PythonExpression(["'opponent_4_car_detector.py' if '",
@@ -85,8 +133,8 @@ def generate_launch_description():
         name='opponent_lidar_detector',
         output='screen',
         parameters=[{
-            'ego_odom_topic': PF_POSE,
-            'laser_x_offset': 0.0,             # the pose is the LiDAR already
+            'ego_odom_topic': pose_topic,
+            'laser_x_offset': m['detector_laser_x_offset'],   # pf 0.0 (pose = LiDAR), 1A 0.27 (pose = rear axle)
             'require_matching_frames': True,
             'scan_stamp_at_end': ParameterValue(LaunchConfiguration('scan_stamp_at_end'), value_type=bool),
             'beam_time_offset': ParameterValue(LaunchConfiguration('beam_time_offset'), value_type=float),
@@ -116,30 +164,19 @@ def generate_launch_description():
             'track': LaunchConfiguration('map'),
             'wall_map_yaml': map_yaml,
             'waypoint_path': csv_path,
-            'pose_offset': 0.27,   # LiDAR is 0.27 m ahead of the rear axle (base_link -> laser TF)
-            'delay_comp': 0.20,    # measured steering command -> turn-in-pose delay
+            'pose_offset': m['pose_offset'],   # pf 0.27 (LiDAR -> rear axle), 1A 0.0
+            'delay_comp': m['delay_comp'],     # pf 0.20, 1A 0.14 (the assembler already removes ~0.06 s)
             'max_steer': ParameterValue(LaunchConfiguration('max_steer'), value_type=float),
             'max_speed': ParameterValue(max_speed, value_type=float),
             'night_cfg': ParameterValue(LaunchConfiguration('night_cfg'), value_type=str),
             'config_file': LaunchConfiguration('config'),
         }],
         # mppi_node hard-codes the sim's topic
-        remappings=[('/ego_racecar/odom', PF_POSE)],
+        remappings=[('/ego_racecar/odom', pose_topic)],
     )
-
-    return LaunchDescription([
-        map_arg,
-        max_steer_arg,
-        v_max_arg,
-        night_arg,
-        raceline_arg,
-        config_arg,
-        detector_arg,
-        controller_arg,
-        stamp_arg,
-        beam_offset_arg,
+    return log + [
         opponent_detector,
         opponent_predictor,
         TimerAction(period=3.0, actions=[mppi_controller],
                     condition=IfCondition(LaunchConfiguration('controller'))),
-    ])
+    ]

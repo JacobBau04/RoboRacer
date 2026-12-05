@@ -1,0 +1,15 @@
+# pf: the solo particle filter, as raced on 2026-12-02 and run on 2026-12-04 (was 'race' on the MPC branch).
+# Particle filter in odom mode on raw /odom (wheel speed + steering command) with LiDAR correction,
+# particle_filter/config/localize.yaml (publish_tf false, as particle_filter_notf). Its pose is the LiDAR,
+# stamped at publish time; MPPI moves it to the rear axle (pose_offset) and compensates the whole delay
+# (localization + servo) with delay_comp.
+available: true
+mpc:
+  pose_topic: pf/pose/odom
+  pose_offset: 0.27
+  delay_comp: 0.20
+mppi:
+  pose_topic: /pf/pose/odom
+  pose_offset: 0.27            # LiDAR -> rear axle (base_link -> laser static TF)
+  delay_comp: 0.20             # race3_real_launch.py value since 12-02
+  detector_laser_x_offset: 0.0 # the pose already is the LiDAR

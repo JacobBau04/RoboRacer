@@ -37,6 +37,8 @@ import numpy as np
 # Track geometry and small helpers are shared with the MPC's analysis (same repo).
 # Loaded under another name: this file is also called run_analysis.py.
 _MPC = Path(__file__).resolve().parents[2] / 'mpc' / 'tools' / 'run_analysis.py'
+if not _MPC.is_file():   # RoboRacer_B_est (copy without mpc/): use RoboRacer_B's, next to this repo
+    _MPC = Path(__file__).resolve().parents[3] / 'RoboRacer_B' / 'mpc' / 'tools' / 'run_analysis.py'
 _spec = importlib.util.spec_from_file_location('mpc_run_analysis', _MPC)
 mpc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mpc)
