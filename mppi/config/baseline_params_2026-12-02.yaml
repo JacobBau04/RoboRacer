@@ -112,5 +112,11 @@ race3_real_launch:     # mppi/launch/race3_real_launch.py (race3_real_debug_laun
   night_cfg: '{}'
   detector: {ego_odom_topic: '/pf/pose/odom', laser_x_offset: 0.0, require_matching_frames: false, max_cluster_points: 600}
 
+# Static-object hold (opponent_predictor_node.py, added 2026-12-04, CHANGES_12_4.md) did not exist on 2026-12-02:
+# .inf keeps this file's 12-02 behaviour (always the moving-opponent prediction). Car values: 0.75 s, 0.5 m.
+opponent_predictor:
+  static_hold_time: .inf   # [s]
+  static_hold_radius: 0.5  # [m]
+
 # The car's 2026-11-30 behaviour (mppi_node.py OLD_BEHAVIOUR_CFG), passed as night_cfg with max_speed 3.0:
 OLD_BEHAVIOUR_CFG: '{"WEIGHTING": "minmax", "WEIGHT_PER_STEP": true, "STEER_NOISE_CORR": 0.0, "MAX_STEER": 0.35, "MIN_STEER": -0.35, "NODE_STEER_POSTMAP_TABLE": null, "NODE_MIN_START_SPEED": 0.0}'

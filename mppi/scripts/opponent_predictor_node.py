@@ -6,13 +6,14 @@ raceline. Designed to subscribe to /opponent/detection_odom from the LiDAR
 detector; it does not detect opponents from LaserScan itself.
 """
 import csv
+from perception_utils import load_static_hold_config, predict_opponent_path, update_static_hold
 import math
 from dataclasses import dataclass
 from pathlib import Path
 
 import rclpy
 from ament_index_python.packages import get_package_share_directory
-from geometry_msgs.msg import Point, PoseStamped
+from geometry_msgs.msg import Point, PoseStamped, Quaternion
 from nav_msgs.msg import Odometry, Path as PathMsg
 from rclpy.duration import Duration
 from rclpy.node import Node
@@ -60,7 +61,6 @@ def wrap_angle(angle):
 
 
 def yaw_quaternion(yaw):
-    from geometry_msgs.msg import Quaternion
     return Quaternion(x=0.0, y=0.0, z=math.sin(yaw / 2.0), w=math.cos(yaw / 2.0))
 
 
@@ -110,6 +110,7 @@ class OpponentPredictorNode0(Node):
             'prediction_dt': 0.1,
             'publish_rate_hz': 20.0,
             'stale_timeout': 1.5,
+            'track_reset_timeout': 0.8,  # match the detector's slot expiry
             'max_stale_prediction_time': 2.0,  # Kept for compatibility; original timer doesn't use it.
             'speed_profile_scale': 1.0,
             'speed_profile_min_speed': 0.0,
@@ -119,6 +120,7 @@ class OpponentPredictorNode0(Node):
             'use_profile_speed_fallback': False,
             'stationary_speed_threshold': 0.15,
             'hold_stationary_when_stale': True,
+            'config_file': '',  # MPPI config (mppi/config/*.yaml): static_hold_* come from its opponent_predictor section
             'lateral_offset_alpha': 0.35,
             'lateral_offset_decay_time': 0.3,
             'position_snap_alpha': 1.0,
@@ -133,6 +135,8 @@ class OpponentPredictorNode0(Node):
         for name, default in defaults.items():
             self.declare_parameter(name, default)
         self.refresh_live_params()
+        # static-object hold (CHANGES_12_4.md): set only in the config file, read once at start
+        self.static_hold_time, self.static_hold_radius = load_static_hold_config(self.p('config_file'))
 
         self.input_odom_topic = self.p('input_odom_topic')
         self.estimated_odom_topic = self.p('estimated_odom_topic')
@@ -193,6 +197,7 @@ class OpponentPredictorNode0(Node):
         self.prediction_dt = max(0.001, float(self.p('prediction_dt')))
         self.publish_rate_hz = max(1.0, float(self.p('publish_rate_hz')))
         self.stale_timeout = max(0.0, float(self.p('stale_timeout')))
+        self.track_reset_timeout = max(0.001, float(self.p('track_reset_timeout')))
         self.max_stale_prediction_time = max(
             self.stale_timeout, float(self.p('max_stale_prediction_time')))
         self.speed_profile_scale = max(0.0, float(self.p('speed_profile_scale')))
@@ -379,7 +384,8 @@ class OpponentPredictorNode0(Node):
             return
 
         #distance along the track  = velocity along the track * time
-        self.s_hat += self.v_hat * dt
+        progress_speed = self.v_hat if self.v_hat > self.stationary_speed_threshold else 0.0
+        self.s_hat += progress_speed * dt
         # Use old error covariances to calculate new error covariances
         #If you want to work these out by hand take E(es + ev * delta t)**2 to find p values
 
@@ -477,6 +483,15 @@ class OpponentPredictorNode0(Node):
         if not all(map(math.isfinite, (now_sec, x, y))):
             self.get_logger().warning('Ignoring non-finite opponent odometry measurement')
             return
+        if self.initialized:
+            if now_sec <= self.last_measurement_time:
+                return  # duplicates/late packets must not rewind the filter
+            if now_sec - self.last_measurement_time > self.track_reset_timeout:
+                # The detector can reuse a slot after losing a car. Do not
+                # carry that car's velocity or covariance into a new track.
+                self.initialized = False
+                self.p00, self.p01, self.p10, self.p11 = 0.5, 0.0, 0.0, 1.0
+                self.last_measured_speed = math.nan
         #Project opponent to track returning, s,distance,yaw,profile speed,lateral error
         proj = self.project_to_track(x, y)
         #Get their x,y and z velocity
@@ -537,34 +552,10 @@ class OpponentPredictorNode0(Node):
         self.last_projection_distance = proj.distance
         self.last_lateral_error = proj.lateral_error
         self.last_profile_speed = proj.profile_speed
+        update_static_hold(self, x, y, now_sec)  # static-object hold, CHANGES_12_4.md
 
     def make_prediction(self, stale=False):
-        """
-        The bulk of our work is here. The kalman filter just gives predicted locations
-        and velocities, we then need to project those forward.
-        
-        """
-        prediction = []
-        pred_s = self.s_hat
-        pred_v = max(0.0, self.v_hat)
-        if pred_v < self.stationary_speed_threshold:
-            pred_v = 0.0
-        blend = self.out_of_sight_profile_speed_blend if stale else self.profile_speed_blend
-        stationary = pred_v <= self.stationary_speed_threshold
-        if stationary and (not stale or self.hold_stationary_when_stale):
-            blend = 0.0
-        for k in range(self.prediction_steps + 1):
-            pose = self.interpolate_track(pred_s)
-            lateral_decay = math.exp(-k * self.prediction_dt / self.lateral_offset_decay_time)
-            pose = self.apply_lateral_offset(pose, self.lateral_offset_hat * lateral_decay)
-            pose.speed = pred_v
-            prediction.append(pose)
-            profile_v = self.interpolate_track(pred_s).speed
-            pred_v = (1.0 - blend) * pred_v + blend * profile_v
-            if stationary and (not stale or self.hold_stationary_when_stale):
-                pred_v = 0.0
-            pred_s += pred_v * self.prediction_dt
-        return prediction
+        return predict_opponent_path(self, stale)
 
     def _marker(self, marker_type, marker_id, stamp):
         marker = Marker()
@@ -693,8 +684,13 @@ class OpponentPredictorNode0(Node):
         if not self.initialized or not self.waypoints:
             return
         now_sec = self.get_clock().now().nanoseconds * 1e-9
-        self.predict_kalman_to(now_sec)
         age = now_sec - self.last_measurement_time
+        if age < 0.0:
+            # /clock moved backwards; wait for a new measurement to initialize.
+            self.initialized = False
+            self.clear_prediction_visualization()
+            return
+        self.predict_kalman_to(now_sec)
         if age > self.stale_timeout:
             self.clear_prediction_visualization()
             return
@@ -722,6 +718,7 @@ class OpponentPredictorNode1(Node):
             'prediction_dt': 0.1,
             'publish_rate_hz': 20.0,
             'stale_timeout': 1.5,
+            'track_reset_timeout': 0.8,  # match the detector's slot expiry
             'max_stale_prediction_time': 2.0,  # Kept for compatibility; original timer doesn't use it.
             'speed_profile_scale': 1.0,
             'speed_profile_min_speed': 0.0,
@@ -731,6 +728,7 @@ class OpponentPredictorNode1(Node):
             'use_profile_speed_fallback': False,
             'stationary_speed_threshold': 0.15,
             'hold_stationary_when_stale': True,
+            'config_file': '',  # MPPI config (mppi/config/*.yaml): static_hold_* come from its opponent_predictor section
             'lateral_offset_alpha': 0.35,
             'lateral_offset_decay_time': 0.3,
             'position_snap_alpha': 1.0,
@@ -745,6 +743,8 @@ class OpponentPredictorNode1(Node):
         for name, default in defaults.items():
             self.declare_parameter(name, default)
         self.refresh_live_params()
+        # static-object hold (CHANGES_12_4.md): set only in the config file, read once at start
+        self.static_hold_time, self.static_hold_radius = load_static_hold_config(self.p('config_file'))
 
         self.input_odom_topic = self.p('input_odom_topic')
         self.estimated_odom_topic = self.p('estimated_odom_topic')
@@ -805,6 +805,7 @@ class OpponentPredictorNode1(Node):
         self.prediction_dt = max(0.001, float(self.p('prediction_dt')))
         self.publish_rate_hz = max(1.0, float(self.p('publish_rate_hz')))
         self.stale_timeout = max(0.0, float(self.p('stale_timeout')))
+        self.track_reset_timeout = max(0.001, float(self.p('track_reset_timeout')))
         self.max_stale_prediction_time = max(
             self.stale_timeout, float(self.p('max_stale_prediction_time')))
         self.speed_profile_scale = max(0.0, float(self.p('speed_profile_scale')))
@@ -991,7 +992,8 @@ class OpponentPredictorNode1(Node):
             return
 
         #distance along the track  = velocity along the track * time
-        self.s_hat += self.v_hat * dt
+        progress_speed = self.v_hat if self.v_hat > self.stationary_speed_threshold else 0.0
+        self.s_hat += progress_speed * dt
         # Use old error covariances to calculate new error covariances
         #If you want to work these out by hand take E(es + ev * delta t)**2 to find p values
 
@@ -1089,6 +1091,15 @@ class OpponentPredictorNode1(Node):
         if not all(map(math.isfinite, (now_sec, x, y))):
             self.get_logger().warning('Ignoring non-finite opponent odometry measurement')
             return
+        if self.initialized:
+            if now_sec <= self.last_measurement_time:
+                return  # duplicates/late packets must not rewind the filter
+            if now_sec - self.last_measurement_time > self.track_reset_timeout:
+                # The detector can reuse a slot after losing a car. Do not
+                # carry that car's velocity or covariance into a new track.
+                self.initialized = False
+                self.p00, self.p01, self.p10, self.p11 = 0.5, 0.0, 0.0, 1.0
+                self.last_measured_speed = math.nan
         #Project opponent to track returning, s,distance,yaw,profile speed,lateral error
         proj = self.project_to_track(x, y)
         #Get their x,y and z velocity
@@ -1149,34 +1160,10 @@ class OpponentPredictorNode1(Node):
         self.last_projection_distance = proj.distance
         self.last_lateral_error = proj.lateral_error
         self.last_profile_speed = proj.profile_speed
+        update_static_hold(self, x, y, now_sec)  # static-object hold, CHANGES_12_4.md
 
     def make_prediction(self, stale=False):
-        """
-        The bulk of our work is here. The kalman filter just gives predicted locations
-        and velocities, we then need to project those forward.
-        
-        """
-        prediction = []
-        pred_s = self.s_hat
-        pred_v = max(0.0, self.v_hat)
-        if pred_v < self.stationary_speed_threshold:
-            pred_v = 0.0
-        blend = self.out_of_sight_profile_speed_blend if stale else self.profile_speed_blend
-        stationary = pred_v <= self.stationary_speed_threshold
-        if stationary and (not stale or self.hold_stationary_when_stale):
-            blend = 0.0
-        for k in range(self.prediction_steps + 1):
-            pose = self.interpolate_track(pred_s)
-            lateral_decay = math.exp(-k * self.prediction_dt / self.lateral_offset_decay_time)
-            pose = self.apply_lateral_offset(pose, self.lateral_offset_hat * lateral_decay)
-            pose.speed = pred_v
-            prediction.append(pose)
-            profile_v = self.interpolate_track(pred_s).speed
-            pred_v = (1.0 - blend) * pred_v + blend * profile_v
-            if stationary and (not stale or self.hold_stationary_when_stale):
-                pred_v = 0.0
-            pred_s += pred_v * self.prediction_dt
-        return prediction
+        return predict_opponent_path(self, stale)
 
     def _marker(self, marker_type, marker_id, stamp):
         marker = Marker()
@@ -1304,8 +1291,13 @@ class OpponentPredictorNode1(Node):
         if not self.initialized or not self.waypoints:
             return
         now_sec = self.get_clock().now().nanoseconds * 1e-9
-        self.predict_kalman_to(now_sec)
         age = now_sec - self.last_measurement_time
+        if age < 0.0:
+            # /clock moved backwards; wait for a new measurement to initialize.
+            self.initialized = False
+            self.clear_prediction_visualization()
+            return
+        self.predict_kalman_to(now_sec)
         if age > self.stale_timeout:
             self.clear_prediction_visualization()
             return
@@ -1334,6 +1326,7 @@ class OpponentPredictorNode2(Node):
             'prediction_dt': 0.1,
             'publish_rate_hz': 20.0,
             'stale_timeout': 1.5,
+            'track_reset_timeout': 0.8,  # match the detector's slot expiry
             'max_stale_prediction_time': 2.0,  # Kept for compatibility; original timer doesn't use it.
             'speed_profile_scale': 1.0,
             'speed_profile_min_speed': 0.0,
@@ -1343,6 +1336,7 @@ class OpponentPredictorNode2(Node):
             'use_profile_speed_fallback': False,
             'stationary_speed_threshold': 0.15,
             'hold_stationary_when_stale': True,
+            'config_file': '',  # MPPI config (mppi/config/*.yaml): static_hold_* come from its opponent_predictor section
             'lateral_offset_alpha': 0.35,
             'lateral_offset_decay_time': 0.3,
             'position_snap_alpha': 1.0,
@@ -1357,6 +1351,8 @@ class OpponentPredictorNode2(Node):
         for name, default in defaults.items():
             self.declare_parameter(name, default)
         self.refresh_live_params()
+        # static-object hold (CHANGES_12_4.md): set only in the config file, read once at start
+        self.static_hold_time, self.static_hold_radius = load_static_hold_config(self.p('config_file'))
 
         self.input_odom_topic = self.p('input_odom_topic')
         self.estimated_odom_topic = self.p('estimated_odom_topic')
@@ -1417,6 +1413,7 @@ class OpponentPredictorNode2(Node):
         self.prediction_dt = max(0.001, float(self.p('prediction_dt')))
         self.publish_rate_hz = max(1.0, float(self.p('publish_rate_hz')))
         self.stale_timeout = max(0.0, float(self.p('stale_timeout')))
+        self.track_reset_timeout = max(0.001, float(self.p('track_reset_timeout')))
         self.max_stale_prediction_time = max(
             self.stale_timeout, float(self.p('max_stale_prediction_time')))
         self.speed_profile_scale = max(0.0, float(self.p('speed_profile_scale')))
@@ -1603,7 +1600,8 @@ class OpponentPredictorNode2(Node):
             return
 
         #distance along the track  = velocity along the track * time
-        self.s_hat += self.v_hat * dt
+        progress_speed = self.v_hat if self.v_hat > self.stationary_speed_threshold else 0.0
+        self.s_hat += progress_speed * dt
         # Use old error covariances to calculate new error covariances
         #If you want to work these out by hand take E(es + ev * delta t)**2 to find p values
 
@@ -1701,6 +1699,15 @@ class OpponentPredictorNode2(Node):
         if not all(map(math.isfinite, (now_sec, x, y))):
             self.get_logger().warning('Ignoring non-finite opponent odometry measurement')
             return
+        if self.initialized:
+            if now_sec <= self.last_measurement_time:
+                return  # duplicates/late packets must not rewind the filter
+            if now_sec - self.last_measurement_time > self.track_reset_timeout:
+                # The detector can reuse a slot after losing a car. Do not
+                # carry that car's velocity or covariance into a new track.
+                self.initialized = False
+                self.p00, self.p01, self.p10, self.p11 = 0.5, 0.0, 0.0, 1.0
+                self.last_measured_speed = math.nan
         #Project opponent to track returning, s,distance,yaw,profile speed,lateral error
         proj = self.project_to_track(x, y)
         #Get their x,y and z velocity
@@ -1761,34 +1768,10 @@ class OpponentPredictorNode2(Node):
         self.last_projection_distance = proj.distance
         self.last_lateral_error = proj.lateral_error
         self.last_profile_speed = proj.profile_speed
+        update_static_hold(self, x, y, now_sec)  # static-object hold, CHANGES_12_4.md
 
     def make_prediction(self, stale=False):
-        """
-        The bulk of our work is here. The kalman filter just gives predicted locations
-        and velocities, we then need to project those forward.
-        
-        """
-        prediction = []
-        pred_s = self.s_hat
-        pred_v = max(0.0, self.v_hat)
-        if pred_v < self.stationary_speed_threshold:
-            pred_v = 0.0
-        blend = self.out_of_sight_profile_speed_blend if stale else self.profile_speed_blend
-        stationary = pred_v <= self.stationary_speed_threshold
-        if stationary and (not stale or self.hold_stationary_when_stale):
-            blend = 0.0
-        for k in range(self.prediction_steps + 1):
-            pose = self.interpolate_track(pred_s)
-            lateral_decay = math.exp(-k * self.prediction_dt / self.lateral_offset_decay_time)
-            pose = self.apply_lateral_offset(pose, self.lateral_offset_hat * lateral_decay)
-            pose.speed = pred_v
-            prediction.append(pose)
-            profile_v = self.interpolate_track(pred_s).speed
-            pred_v = (1.0 - blend) * pred_v + blend * profile_v
-            if stationary and (not stale or self.hold_stationary_when_stale):
-                pred_v = 0.0
-            pred_s += pred_v * self.prediction_dt
-        return prediction
+        return predict_opponent_path(self, stale)
 
     def _marker(self, marker_type, marker_id, stamp):
         marker = Marker()
@@ -1918,8 +1901,13 @@ class OpponentPredictorNode2(Node):
         if not self.initialized or not self.waypoints:
             return
         now_sec = self.get_clock().now().nanoseconds * 1e-9
-        self.predict_kalman_to(now_sec)
         age = now_sec - self.last_measurement_time
+        if age < 0.0:
+            # /clock moved backwards; wait for a new measurement to initialize.
+            self.initialized = False
+            self.clear_prediction_visualization()
+            return
+        self.predict_kalman_to(now_sec)
         if age > self.stale_timeout:
             self.clear_prediction_visualization()
             return

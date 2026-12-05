@@ -33,6 +33,13 @@ install(PROGRAMS
   scripts/mppi_utils.py
   scripts/infer_env.py
   scripts/opponent_predictor_node.py
+  scripts/opponent_4_car_detector.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+install(FILES
+  scripts/opponent_detection.py
+  scripts/perception_utils.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -122,6 +129,10 @@ install(DIRECTORY waypoints
 
 # Testing
 if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(perception_regressions test/test_perception.py)
+  add_executable(scan_timing_test test/test_scan_timing.cpp)
+  add_test(NAME scan_timing_test COMMAND scan_timing_test)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
 endif()
