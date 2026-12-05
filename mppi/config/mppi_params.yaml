@@ -119,7 +119,7 @@ mppi_config:
   TRACK_LAG_PENALTY: 0.25  # FRENET_PLAN step 10 (B-T3) tried 0.5: solo lap -0.28 s (17.66 -> 17.38), but opponent wall time 18 -> 31 s/run (p = 0.52); kept 0.25
   FRENET_EXACT: true
   HEADING_PENALTY: 0.2
-  VELOCITY_PENALTY: 1
+  VELOCITY_PENALTY: 3  # Jacob 2026-12-05 (was 1)
   PROGRESS_PENALTY: 0
   TRACK_DEVIATION_PENALTY: 0.25  # unused since FRENET_PLAN step 6: split into the two below
 
@@ -198,6 +198,13 @@ node_options:
   NODE_MIN_START_SPEED: 0.45  # min speed command from rest [m/s]; 0 = off
   NODE_STEER_POSTMAP_K: 0.0     # understeer gain for the steering post-map; 0 = off (the table is used)
   NODE_SPEED_LOOKAHEAD: 1       # which plan step's speed is sent
+  # ACCELERATION -> /drive SPEED (2026-12-05): how MPPI's first planned acceleration a becomes the speed command.
+  #   'measured' = v_meas + a * DT (the original; on the car it realised only ~1/3 of the planned braking)
+  #   'previous' = previous command + a * (time since it), kept within NODE_SPEED_ANCHOR_GUARD of v_meas;
+  #               back to 'measured' after joystick /teleop, a gap > 0.3 s, or below 0.3 m/s. Why: mppi_node.py NODE_DEFAULTS
+  #   (a launch night_cfg:='{"NODE_SPEED_ANCHOR": "..."}' still overrides this file)
+  NODE_SPEED_ANCHOR: 'previous'
+  NODE_SPEED_ANCHOR_GUARD: 0.8   # [m/s] 'previous' only: the command never differs from v_meas by more than this
   NODE_MPC_SMOOTH: null         # [w_x, w_u, w_du_accel, w_du_steer] or null = off
 
 # Read by opponent_predictor_node.py (the launch passes this file to it as config_file). Set only here: the

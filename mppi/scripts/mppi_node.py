@@ -114,10 +114,41 @@ class WallEnv(InferEnv):
 #     the sent steering = atan(tan(planned) / gain(v)). null = off.
 #   NODE_MIN_START_SPEED: minimum speed command from rest (motor deadband ~0.3 m/s), only when MPPI's own plan
 #     intends to move and no opponent is predicted within 1.3 m ahead. 0 = off.
+#   NODE_SPEED_ANCHOR (2026-12-05): how MPPI's first planned acceleration a becomes the /drive speed.
+#     'measured' (default, the original): v_cmd = v_meas + a * DT.
+#     'previous': v_cmd = previous v_cmd + a * (time since that command), kept within NODE_SPEED_ANCHOR_GUARD of
+#       v_meas. Why: on the car (run 2026-12-05_12-24-14) the VESC follows a speed command in ~0.09 s
+#       (a = 11.5 (v_cmd - v)), but each command is published ~80 ms into an ~87 ms cycle, so at the next cycle
+#       v_meas is still above the previous command (+0.03 m/s, and the 1A speed reads +0.05 high when braking).
+#       Re-anchoring on v_meas undid half of each step: the car braked at -0.47 m/s^2 when MPPI planned -1.48.
+#       Falls back to the 'measured' rule after joystick /teleop traffic, a gap > 0.3 s, or below 0.3 m/s.
 NODE_DEFAULTS = {
     'NODE_STEER_POSTMAP_TABLE': [[0, 1.0], [1.5, 1.0], [1.8, 0.93], [2.1, 0.8], [2.6, 0.74], [3.0, 0.72], [10, 0.72]],
     'NODE_MIN_START_SPEED': 0.45,
+    'NODE_SPEED_ANCHOR': 'measured',
+    'NODE_SPEED_ANCHOR_GUARD': 0.8,
 }
+SPEED_ANCHORS = ('measured', 'previous')
+ANCHOR_MAX_GAP_S = 0.3      # longer than this since the last command (or since /teleop): re-anchor on v_meas
+ANCHOR_MIN_SPEED = 0.3      # below this (start from rest, motor deadband): re-anchor on v_meas
+
+
+def anchored_speed_command(prev_cmd, prev_t, now, v_meas, a, dt_default, guard, v_min, v_max, teleop_t=None):
+    """NODE_SPEED_ANCHOR 'previous': the speed command for MPPI's planned acceleration a.
+
+    Chains on the previous command: v_cmd = prev_cmd + a * (now - prev_t), clipped to v_meas +- guard and to
+    [v_min, v_max]. Re-anchors on the measured speed (the original rule, v_meas + a * dt_default) when there is no
+    previous command, it is older than ANCHOR_MAX_GAP_S, the joystick published /teleop within ANCHOR_MAX_GAP_S
+    (MPPI's commands were not reaching the car), or v_meas < ANCHOR_MIN_SPEED.
+    Returns (v_cmd, chained: bool)."""
+    fresh = prev_cmd is not None and prev_t is not None and 0.0 <= now - prev_t <= ANCHOR_MAX_GAP_S
+    teleop = teleop_t is not None and now - teleop_t <= ANCHOR_MAX_GAP_S
+    if fresh and not teleop and v_meas >= ANCHOR_MIN_SPEED:
+        v, chained = prev_cmd + a * (now - prev_t), True
+    else:
+        v, chained = v_meas + a * dt_default, False
+    v = min(max(v, v_meas - guard), v_meas + guard)
+    return float(min(max(v, v_min), v_max)), chained
 # The car's 2026-11-30 behaviour (night_cfg:=<this>, plus max_speed:=3.0), checked bit-identical to its mppi_step:
 OLD_BEHAVIOUR_CFG = ('{"WEIGHTING": "minmax", "WEIGHT_PER_STEP": true, "STEER_NOISE_CORR": 0.0, "MAX_STEER": 0.35, '
                      '"MIN_STEER": -0.35, "NODE_STEER_POSTMAP_TABLE": null, "NODE_MIN_START_SPEED": 0.0}')
@@ -1517,6 +1548,22 @@ class MPPI(Node):
         self.get_logger().info(f'HOUSTON NIGHT overrides: {_ov} node: {self.night_node} '
                                f'| MAX_STEER {self.config.MAX_STEER} MAX_SPEED {self.config.MAX_SPEED} WEIGHTING {self.config.WEIGHTING} '
                                f'PER_STEP {self.config.WEIGHT_PER_STEP} CORR {self.config.STEER_NOISE_CORR}')
+        # 2026-12-05 NODE_SPEED_ANCHOR (see NODE_DEFAULTS): 'measured' = original, 'previous' = chain on the last command
+        self.speed_anchor = str(self.night_node.get('NODE_SPEED_ANCHOR', 'measured'))
+        if self.speed_anchor not in SPEED_ANCHORS:
+            raise ValueError(f'NODE_SPEED_ANCHOR must be one of {SPEED_ANCHORS}, got {self.speed_anchor!r}')
+        if self.speed_anchor == 'previous' and int(self.night_node.get('NODE_SPEED_LOOKAHEAD', 1)) > 1:
+            raise ValueError("NODE_SPEED_ANCHOR 'previous' and NODE_SPEED_LOOKAHEAD > 1 exclude each other")
+        self.anchor_guard = float(self.night_node.get('NODE_SPEED_ANCHOR_GUARD', 0.8))
+        self.anchor_prev_cmd = None; self.anchor_prev_t = None; self.anchor_teleop_t = None
+        if self.speed_anchor == 'previous':
+            # joy_teleop publishes /teleop whenever MPPI is not driving (LB released: zero speed; RB: manual)
+            self.teleop_sub_ = self.create_subscription(AckermannDriveStamped, '/teleop', self.teleop_callback, 10)
+            self.get_logger().info(f'SPEED ANCHOR: previous (v_cmd = last v_cmd + a * dt, guard +-{self.anchor_guard} m/s; '
+                                   f'back to v_meas + a * DT after /teleop, a gap > {ANCHOR_MAX_GAP_S} s or below '
+                                   f'{ANCHOR_MIN_SPEED} m/s)')
+        else:
+            self.get_logger().info('SPEED ANCHOR: measured (v_cmd = v_meas + a * DT, original)')
         self.last_ess_used = float('nan'); self.last_kappa_ref = np.zeros(self.config.H, dtype=np.float32)
         self.U = jnp.zeros((self.config.H, self.config.NU))  # mean control sequence
         self.key = jax.random.PRNGKey(0)
@@ -1867,6 +1914,10 @@ class MPPI(Node):
                 best_w, best_gap = min(w, best_w), signed_gap
         return best_w, best_gap
 
+    def teleop_callback(self, msg):
+        """NODE_SPEED_ANCHOR 'previous': the joystick is driving (or holding the car), so re-anchor on v_meas."""
+        self.anchor_teleop_t = time.monotonic()
+
     def publish_drive(self, speed, steering, model_steer=None):
         msg = AckermannDriveStamped()
         msg.drive.speed = float(speed)
@@ -2188,6 +2239,11 @@ class MPPI(Node):
         if _kla > 1:   # night 2: send the plan's speed k steps ahead (the step-1 speed asks for only 0.1 s of accel)
             speed_output = float(np.clip(np.asarray(selected_trajectory)[min(_kla, self.config.H), 3],
                                          self.config.MIN_SPEED, self.config.MAX_SPEED))
+        if self.speed_anchor == 'previous':   # 2026-12-05: chain on the previous command (see NODE_DEFAULTS)
+            speed_output, _ = anchored_speed_command(
+                self.anchor_prev_cmd, self.anchor_prev_t, time.monotonic(), float(vehicle_state[3]),
+                float(self.U[0, 0]), self.config.DT, self.anchor_guard, self.config.MIN_SPEED,
+                self.config.MAX_SPEED, self.anchor_teleop_t)
         _vmin = float(self.night_node.get('NODE_MIN_START_SPEED', 0.0))
         if _vmin > 0.0 and float(v_meas) < 0.3 and float(speed_output) > 0.05:
             # HOUSTON NIGHT: get past the motor deadband, but only when MPPI's own plan intends to move off
@@ -2205,6 +2261,8 @@ class MPPI(Node):
                         _blocked = True
             if _plan_v > 0.5 and not _blocked:
                 speed_output = max(float(speed_output), _vmin)
+        if self.speed_anchor == 'previous':   # what is actually sent is what the next command chains on
+            self.anchor_prev_cmd, self.anchor_prev_t = float(speed_output), time.monotonic()
         _K = float(self.night_node.get('NODE_STEER_POSTMAP_K', 0.0))
         _tab = self.night_node.get('NODE_STEER_POSTMAP_TABLE')   # [[v, gain], ...]: measured yaw gain vs speed
         if _K > 0.0 or _tab:   # HOUSTON NIGHT: command map outside the model (understeer compensation)
