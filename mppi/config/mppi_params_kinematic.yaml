@@ -16,6 +16,16 @@
 # override MAX_STEER/MIN_STEER, MAX_SPEED and anything in night_cfg.
 # Edits take effect at the next launch, no rebuild needed (symlink install).
 
+# ===== STATE ESTIMATOR SWITCH (RoboRacer_B_est, 2026-12-04) ===================================================
+# What MPPI drives on. Read by BOTH  ros2 launch state_estimation estimation_launch.py  (starts the localization)
+# and  ros2 launch mppi race3_real(_debug)_launch.py  (sets the pose topic, pose_offset, delay_comp and the
+# detector's laser_x_offset to match). After changing it, restart BOTH launches (and set the initial pose again).
+#   pf : particle filter alone on /odom (the setup raced 12-02 and run on 12-04): /pf/pose/odom, offset 0.27, delay 0.20
+#   1A : EKF (wheel speed + gyro) + particle filter -> /state_estimate (rear axle), offset 0.0, delay 0.14
+#        (better than pf on Levine with the MPC 11-18/19; never run with MPPI or above 2.3 m/s before 12-04)
+# A missing key = pf. If you launch with config:=<file>, give the estimation launch the same config:=<file>.
+estimator: pf
+
 mppi_config:
   NX: 4  # structural: do not change
   NU: 2  # structural: do not change

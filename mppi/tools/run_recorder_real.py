@@ -27,6 +27,11 @@ sim, plus car_summary.txt and car.png.
                   /joy /scan /map /tf /tf_static: kept in the bag only, for replay in
                                      Foxglove or re-running the detector offline
     --keep-bag    defaults to true: a real run can't be repeated (the 15 Hz SICK scan is small)
+    estimator     RoboRacer_B_est (2026-12-04): --estimator=pf|1A|1B (the launch passes it; saved in
+                  meta.json). In 1A/1B the run is scored on /state_estimate (already the rear axle) ->
+                  raw 'odom' and 'est'; /pf/pose/odom (the chain's scan-mode particle filter) stays in
+                  'pf'. The 1A topics (/state_estimate, /ekf1/odometry, /prep/*, ...) are always in
+                  the topic list; they are simply absent from pf runs.
 Not recorded: /pf/viz/particles and /pf/viz/fake_scan. The particle filter only computes them
 while someone subscribes, so recording them would slow localization down.
 """
@@ -53,17 +58,22 @@ FAULTS = {1: 'OVER_VOLTAGE', 2: 'UNDER_VOLTAGE', 3: 'DRV8302', 4: 'ABS_OVER_CURR
           5: 'OVER_TEMP_FET', 6: 'OVER_TEMP_MOTOR'}
 N = rr.N_SLOTS
 
-CAR_TOPICS = [PF_POSE, '/odom', '/sensors/core', '/ackermann_drive', '/teleop',
+EST_POSE = '/state_estimate'   # 1A/1B: rear axle, frame 'map', predicted to now
+ESTIMATOR = 'pf'               # set from --estimator=... in main()
+CAR_TOPICS = [PF_POSE, EST_POSE, '/odom', '/sensors/core', '/ackermann_drive', '/teleop',
               '/sensors/imu/raw', '/initialpose']
 REPLAY_ONLY = ['/joy', '/scan', '/map', '/tf', '/tf_static']
 SHARED = ['/drive', '/mppi/stats', '/mppi/config', '/mppi/selected_path', '/rosout',
           '/opponent/detection_debug']
-TOPICS = (SHARED + CAR_TOPICS + REPLAY_ONLY
+EST_TOPICS = ['/state_estimate/latency', '/ekf1/odometry', '/prep/wheel_twist', '/prep/imu',
+              '/shadow_ekf1/odometry']   # 1A/1B chain, for offline comparison; absent in pf runs
+TOPICS = (SHARED + CAR_TOPICS + REPLAY_ONLY + EST_TOPICS
           + [f'/opponents/detection_odom_{i}' for i in range(N)]
           + [f'/opponents/predicted_path_{i}' for i in range(N)]
           + [f'/opponents/odom_{i}' for i in range(N)])
 # columns of the car arrays in raw.npz (time first, seconds since the first /drive)
 CAR_COLS = {'pf': ('t', 'x', 'y', 'yaw', 'v', 'std_x', 'std_y', 'std_yaw'),   # LiDAR pose
+            'est': ('t', 'x', 'y', 'yaw', 'v'),                                 # 1A/1B rear axle
             'wheel': ('t', 'v'),
             'vesc': ('t', 'voltage', 'current_motor', 'current_input', 'duty', 'erpm', 'fault'),
             'cmd_out': ('t', 'speed', 'steer'),
@@ -110,6 +120,7 @@ def collect_metadata_real(note):
         if 'sim.yaml' not in line:          # there is no simulator on the car
             print(line, flush=True)
     meta['sim'] = None
+    meta['estimator'] = ESTIMATOR
     meta['car'] = car_config()
     this_run['meta'] = meta
     return meta
@@ -119,11 +130,11 @@ def bag_to_arrays_real(bag_dir, meta):
     raw = sim_bag_to_arrays(bag_dir, meta)  # /drive, /mppi/*, detector, predictor, /rosout
     if raw is None:
         return None
-    raw.update(read_car_topics(bag_dir))
+    raw.update(read_car_topics(bag_dir, meta.get('estimator', 'pf')))
     return raw
 
 
-def read_car_topics(bag_dir):
+def read_car_topics(bag_dir, estimator='pf'):
     import rosbag2_py
     from rclpy.serialization import deserialize_message
     from rosidl_runtime_py.utilities import get_message
@@ -144,7 +155,10 @@ def read_car_topics(bag_dir):
                 t0 = t                       # the same zero as rr.bag_to_arrays
             continue
         msg = deserialize_message(data, types[topic])
-        if topic == PF_POSE:
+        if topic == EST_POSE:
+            p = msg.pose.pose.position
+            rows['est'].append((t, p.x, p.y, rr.yaw_of(msg.pose.pose.orientation), msg.twist.twist.linear.x))
+        elif topic == PF_POSE:
             p, c = msg.pose.pose.position, msg.pose.covariance
             std = np.sqrt(np.maximum([c[0], c[4], c[8]], 0.0))   # cov(x, y, theta) of the particles
             rows['pf'].append((t, p.x, p.y, rr.yaw_of(msg.pose.pose.orientation),
@@ -171,7 +185,14 @@ def read_car_topics(bag_dir):
         out[k] = a
     # raw 'odom' as run_analysis.py expects it (t, x, y, yaw, vx, vy at the rear axle, like the
     # sim's /ego_racecar/odom): the particle filter pose is the LiDAR, LIDAR_X ahead
-    pf = out['pf']
+    pf, est = out['pf'], out['est']
+    if estimator in ('1A', '1B'):
+        # 1A/1B: MPPI drove on /state_estimate, which already is the rear axle
+        out['odom'] = np.column_stack([est[:, :5], np.zeros(len(est))])
+        if not len(est):
+            print(f'[run_recorder_real] estimator {estimator} but no {EST_POSE} in the recording: is '
+                  'estimation_launch.py running with the same estimator?', flush=True)
+        return out
     out['odom'] = np.column_stack([pf[:, 0], pf[:, 1] - LIDAR_X * np.cos(pf[:, 3]),
                                    pf[:, 2] - LIDAR_X * np.sin(pf[:, 3]), pf[:, 3], pf[:, 4],
                                    np.zeros(len(pf))])
@@ -211,6 +232,7 @@ def car_summary(run_dir):
     meta = json.loads((run_dir / 'meta.json').read_text())
     empty = {k: np.zeros((0, len(c))) for k, c in CAR_COLS.items()}
     g = {k: raw.get(k, empty.get(k)) for k in list(CAR_COLS) + ['drive', 'stats']}
+    raw.setdefault('est', empty['est'])
     drive, pf, vesc, wheel = g['drive'], g['pf'], g['vesc'], g['wheel']
     t_end = float(drive[-1, 0]) if len(drive) else 0.0
     L, W = [], []          # report lines, warnings
@@ -219,8 +241,11 @@ def car_summary(run_dir):
     car = meta.get('car') or {}
     par = (meta.get('mppi') or {}).get('parameters', {})
     det = (meta.get('node_params') or {}).get('/opponent_lidar_detector', {})
+    estimator = meta.get('estimator', 'pf')
+    chain = estimator in ('1A', '1B')
+    want_offset, want_laser = (0.0, LIDAR_X) if chain else (LIDAR_X, 0.0)
     wall_map = Path(par.get('wall_map_yaml', '')).stem
-    L.append(f"config: particle filter map '{car.get('pf_map')}', MPPI wall map '{wall_map}', "
+    L.append(f"config: estimator {estimator}, particle filter map '{car.get('pf_map')}', MPPI wall map '{wall_map}', "
              f"raceline {Path(par.get('waypoint_path', '?')).name}, "
              f"pose_offset {par.get('pose_offset')}, delay_comp {par.get('delay_comp')}, "
              f"detector laser_x_offset {det.get('laser_x_offset')}, "
@@ -228,13 +253,13 @@ def car_summary(run_dir):
     if car.get('pf_map') and wall_map and car['pf_map'] != wall_map:
         W.append(f"particle filter localizes on '{car['pf_map']}' but MPPI's walls come from "
                  f"'{wall_map}': if the two maps differ, MPPI's wall cost is wrong")
-    if par and abs(float(par.get('pose_offset', 0)) - LIDAR_X) > 1e-6:
-        W.append(f"mppi_node pose_offset is {par.get('pose_offset')}, the car needs {LIDAR_X}")
+    if par and abs(float(par.get('pose_offset', 0)) - want_offset) > 1e-6:
+        W.append(f"mppi_node pose_offset is {par.get('pose_offset')}, estimator {estimator} needs {want_offset}")
     if par and float(par.get('delay_comp', 0)) <= 0:
         W.append('mppi_node delay_comp is 0: on Levine the car weaved without it (0.20 s)')
-    if det.get('laser_x_offset') not in (None, 0.0, 0):
-        W.append(f"detector laser_x_offset is {det.get('laser_x_offset')}: with the particle "
-                 'filter pose (= the LiDAR) it must be 0.0 (0.275 is for the sim)')
+    if det.get('laser_x_offset') is not None and abs(float(det['laser_x_offset']) - want_laser) > 1e-6:
+        W.append(f"detector laser_x_offset is {det.get('laser_x_offset')}: estimator {estimator} needs "
+                 f"{want_laser} ({'rear-axle pose' if chain else 'LiDAR pose'})")
     if det.get('require_matching_frames') is True:
         W.append("detector require_matching_frames is true: it refuses the particle filter's "
                  "'/map' frame and detects nothing")
@@ -318,6 +343,18 @@ def car_summary(run_dir):
             W.append(f'pose jumped {step[j]:.2f} m in {d[j] * 1e3:.0f} ms at t = {pf[j + 1, 0]:.1f} s')
     else:
         W.append(f'no {PF_POSE}: the particle filter was not running')
+    est = raw.get('est', np.zeros((0, 5)))
+    if len(est) > 1:
+        hz, d = rate(est[:, 0])
+        step = np.hypot(np.diff(est[:, 1]), np.diff(est[:, 2]))
+        jumps = np.where((step > JUMP_M) & (step / np.maximum(d, 1e-3) > JUMP_MPS))[0]
+        jumps = jumps[np.r_[True, np.diff(est[jumps + 1, 0]) > 0.5]] if len(jumps) else jumps
+        L.append(f'{EST_POSE} (what MPPI drove on in {estimator}): {hz:.1f} Hz median, longest gap '
+                 f'{np.max(d) * 1e3:.0f} ms, {len(jumps)} pose jump(s)')
+        for j in jumps[:5]:
+            W.append(f'{EST_POSE} jumped {step[j]:.2f} m in {d[j] * 1e3:.0f} ms at t = {est[j + 1, 0]:.1f} s')
+    elif chain:
+        W.append(f'estimator {estimator} but no {EST_POSE}: the 1A chain was not running')
     for row in g['initialpose']:
         L.append(f'particle filter re-initialized (/initialpose) at t = {row[0]:.1f} s')
 
@@ -396,6 +433,10 @@ def plot(run_dir, g, teleop_spans, low_v):
 # ---------------------------------------------------------------- main
 
 def main():
+    global ESTIMATOR
+    for arg in [a for a in sys.argv[1:] if a.startswith('--estimator=')]:
+        ESTIMATOR = arg.split('=', 1)[1] or 'pf'
+        sys.argv.remove(arg)          # the sim recorder's argparse doesn't know it
     if len(sys.argv) == 3 and sys.argv[1] == '--summary':
         car_summary(sys.argv[2])
         return
