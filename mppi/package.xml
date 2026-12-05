@@ -20,10 +20,12 @@
   <depend>tf2_geometry_msgs</depend>
 
   <exec_depend>ros2launch</exec_depend>
+  <exec_depend>state_estimation</exec_depend>  <!-- RoboRacer_B_est: race3 launch reads the estimator switch -->
   <!-- JAX is not a rosdep key: pip install jax -->
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
