@@ -1,0 +1,249 @@
+# ===== OPPTRACK CAR CONFIG (2026-12-05) = mppi_params_oppkin.yaml + track-following opponent prediction ===========
+# Lines marked 'OPPTRACK' differ from mppi_params_oppkin.yaml. Moving opponents are predicted along the raceline at their
+# along-track speed, keeping their current offset from it, over the whole 2 s; their cost counts fully to
+# OPP_FADE_START and fades to 0 at OPP_FADE_END. Parked objects: static hold, as in mppi_params_oppkin.yaml (never fade).
+#   ros2 launch mppi race3_real_debug_launch.py map:=race3_final raceline:=race3_final/race3_final_s36_m40_mu35.csv v_max:=3 estimator:=1A \
+#     config:=/home/nvidia/f1tenth_ws/src/RoboRacer_B_est/mppi/config/mppi_params_opptrack.yaml
+# Car run 2026-12-05_17-24-20 (before the lane-change term): 1 side contact at 82 s, opponent drifting sideways into us.
+# Lane-change term added after it (OPP_TRACK_D_*), tuned on the day's bags. Car run 2026-12-05_18-40-27 with it: 2 passes,
+# 3 close calls stopped by the operator (no clear impact signature); held-out offset error 15-25% lower than holding the
+# offset. Then OPPONENT_BUBBLE 0.10 -> 0.15 (NOT yet driven). Offline (race3_final raceline, 2 cm noise): position error at 1.0 s
+# ahead 0.03 m (opponent holding its lane) vs 0.7 m for 'cv' in corners at 2 m/s; 0.35 m during a 0.3 m/s lane change.
+# ---- below: the mppi_params_oppkin.yaml header ----
+# ===== OPPKIN CAR CONFIG (2026-12-05) = mppi_params.yaml + the kinematic opponent mode ==============================
+# Only the 9 lines marked 'OPPKIN' differ from mppi_params.yaml (the car config). Use on the car:
+#   ros2 launch mppi race3_real_debug_launch.py v_max:=3 config:=$HOME/roboracer_ws/src/RoboRacer_B/mppi/config/mppi_params_oppkin.yaml
+# The 3 detector-related values come from the 2026-11-30 car logs (detector at 15 Hz, static-object jitter ~2 cm):
+#   OPP_KIN_FIT_WINDOW 0.8, OPP_KIN_YAWRATE_VMIN 0.7, OPP_RAW_TIMEOUT 0.5 (sim with these: 9/9 passes, 3.6 s contact).
+# Not tested in the sim: this file's MERGE_START/END (2.5/4.0, set by a teammate in mppi_params.yaml) and the car
+# tyre values; the sim runs used mppi_params_sim.yaml's 1.5/3.0 and gym tyres.
+#   Sim test 2026-12-05 (car-emulated sim: car steering delay + noisy 23 Hz pose; 3 opponents at 1.0/1.5/2.0 m/s,
+#   4 runs per mode, everything else = mppi_params_sim.yaml):
+#     opponent mode                      passes   mean contact   wall hits
+#     'predicted' (base file)             7/12       5.0 s           0
+#     'static'                            9/12       6.0 s          11
+#     kinematic cv  + drop   <-- THIS    12/12       2.8 s           0
+#     kinematic cv  + hold                5/12       6.1 s         121  (stuck behind slow cars)
+#     kinematic ctrv + hold               8/12       2.3 s           0  (never passed slow cars)
+#     kinematic ctrv + drop              11/12       8.4 s           0
+#   A 0.6 s prediction (OPP_KIN_STEPS 6) was worse (wedged against 2.0 m/s cars).
+# =================================================================================================================
+#
+# MPPI parameters for mppi_node.py (RoboRacer_B). Edit values here instead of the code.
+# Loaded through the mppi_node parameter config_file; the race3 launch files pass this file by default,
+# another one with  config:=/abs/path/to/my_params.yaml
+# Every value below = the code default in mppi_node.py on 2026-12-02, EXCEPT the 3 marked "TUNED 2026-12-02"
+# (OPP_BODY, OPPONENT_BUBBLE, FOLLOW_CAP = config "G"). The untouched defaults: baseline_params_2026-12-02.yaml.
+# G vs the defaults, car-emulated sim (car's 0.14 s steering delay, 23 Hz noisy pose; 3 opponents, 90 s):
+#   defaults: 0 cars passed in every run (followed 2 m behind); G: >= 2 passed in 7/7 runs (opponents 1.0-2.0 m/s),
+#   contact in 1/7 (vs 2.0 m/s opponents, 4 s), solo lap unchanged (~25.3 s), 0 wall contacts.
+#   With FOLLOW_CAP off, MPPI relies fully on opponent detection: watch for missed/ghost detections on the car.
+#
+# ===== ST-TUNED 2026-12-03: CAR CONFIG with the single-track (tyre slip) model =================================
+# Config G (above) + DYN_MODEL 'st' with tyre values fitted to the 2026-11-30 car logs + a later merge after passing.
+# Car-emulated sim, same runs as G (3 opponents, 90 s): passes 2-3 per run and gets ~1.8x further through
+# traffic; contact time 2.4 s vs 4.0 s for G on the 3 hardest runs; solo ~24.3 s vs ~25.4 s for G.
+# Caveat: the sim's tyres grip far more than the car's (gym mu 1.05 vs car ~0.5), so traffic was tuned with
+# gym tyre values (mppi_params_sim.yaml); on the car start solo, then one slow opponent.
+# Lines changed for the single-track model, each marked "ST-TUNED 2026-12-03" below:
+#   DYN_MODEL                 'st'    (kinematic: 'kinematic')
+#   NODE_STEER_POSTMAP_TABLE  null    (kinematic: [[0, 1.0], [1.5, 1.0], [1.8, 0.93], [2.1, 0.8], [2.6, 0.74], [3.0, 0.72], [10, 0.72]])
+#   MERGE_START               1.5     (kinematic / config G: 0.58)
+#   MERGE_END                 3.0     (kinematic / config G: 1.16)
+# ===== TO GO BACK TO KINEMATIC: set the 4 lines above to their "kinematic" values, OR launch with
+#   config:=$HOME/roboracer_ws/src/RoboRacer_B/mppi/config/mppi_params_kinematic.yaml   (= config G, ready to use)
+# For the gym use mppi_params_sim.yaml (same, but ST_* tyre values matched to the gym).
+# ==============================================================================================================
+# Names must match MPPIConfig / NODE_ names exactly (an unknown name stops the node with an error).
+# Names left out keep the code default. Launch args max_steer / max_speed / v_max and night_cfg still
+# override MAX_STEER/MIN_STEER, MAX_SPEED and anything in night_cfg.
+# Edits take effect at the next launch, no rebuild needed (symlink install).
+
+# ===== STATE ESTIMATOR SWITCH (RoboRacer_B_est, 2026-12-04) ===================================================
+# What MPPI drives on. Read by BOTH  ros2 launch state_estimation estimation_launch.py  (starts the localization)
+# and  ros2 launch mppi race3_real(_debug)_launch.py  (sets the pose topic, pose_offset, delay_comp and the
+# detector's laser_x_offset to match). After changing it, restart BOTH launches (and set the initial pose again).
+#   pf : particle filter alone on /odom (the setup raced 12-02 and run on 12-04): /pf/pose/odom, offset 0.27, delay 0.20
+#   1A : EKF (wheel speed + gyro) + particle filter -> /state_estimate (rear axle), offset 0.0, delay 0.14
+#        (better than pf on Levine with the MPC 11-18/19; never run with MPPI or above 2.3 m/s before 12-04)
+# A missing key = pf. If you launch with config:=<file>, give the estimation launch the same config:=<file>.
+estimator: 1A
+
+# CONTENTS of mppi_config (each section below starts with a ==== header explaining it):
+#   1 sampling | 2 weighting (normalization) | 3 car limits | 4 dynamics model | 5 following the raceline
+#   6 smoothness | 7 walls | 8 opponent bubble | 9 opponent positions (cost mode) | 10 following & passing
+#   11 node_options: what is done to the command after MPPI
+
+mppi_config:
+  # ==== 1. SAMPLING: how many candidate plans MPPI tries, how far ahead, and how random they are ====================
+  # Each control step MPPI rolls out T random variations of its last plan over H steps of DT seconds (here 2 s ahead).
+  # U_STD is the randomness [accel, steering]; STEER_NOISE_CORR makes the steering noise smooth over time (0.9 = smooth
+  # curves, 0 = jittery). More T or H = better plans but more compute (the car is near its ~43 ms limit: do not raise T).
+  T: 1024  # number of sampled control sequences
+  H: 20  # horizon length
+  DT: 0.1  # time step [s]
+  INTEGRATOR: 'rk4'  # "euler" or "rk4" (bonus)
+  U_STD: [1.0, 0.25]  # std of the sampled inputs [a, delta] (car: steer was 0.5, wider than the
+  STEER_NOISE_CORR: 0.9  # AR(1) correlation of the steering noise between steps (same marginal std); car 11-30: 0
+  ACCEL_NOISE_CORR: 0.0  # night 2: AR(1) correlation of the acceleration noise between steps
+  STEER_STD_KAPPA: 0.0  # per-step steering std = U_STD[1] + STEER_STD_KAPPA * |kappa_ref| [rad per 1/m]
+  STEER_STD_MAX: 0.6  # cap on that std
+  STEER_MEAN_FF: 0.0  # 0..1: move the sampling mean toward atan(WB * kappa_ref)
+  N_STRUCT: 0  # replace this many samples by constant steering sequences over [-MAX, MAX]
+  NX: 4  # structural: do not change
+  NU: 2  # structural: do not change
+
+  # ==== 2. WEIGHTING (normalization): how the sampled plans are averaged into the plan that is driven ===============
+  # Every sample gets a weight from its cost; the driven plan is the weighted average. 'ess' (default) picks the temperature
+  # so ~WEIGHT_ESS samples count. Simon's normalization = WEIGHTING 'lam', WEIGHT_LAMBDA 1.0, WEIGHT_PER_STEP true (and
+  # STEER_NOISE_CORR 0 in section 1). LAMBDA is only used by 'minmax' and 'pct'.
+  WEIGHTING: 'ess'  # 'minmax' (car 11-30), 'pct': (S-min)/(pct(S)-min), 'lam': exp(-(S-min)/WEIGHT_LAMBDA)
+  WEIGHT_ESS: 50.0  # 'ess': temperature chosen each step so the ESS ~ this target
+  WEIGHT_LAMBDA: 1.0  # temperature in cost units for 'lam'
+  WEIGHT_PER_STEP: false  # True (car 11-30): weights per horizon step from the cost-to-go; False: one weight per sample (total cost)
+  WEIGHT_PCT: 50.0  # percentile for 'pct'
+  WEIGHT_TOPK: 32  # 'topk': equal weights on the best k samples
+  WEIGHT_RANK_TAU: 16.0  # 'rank': weight = exp(-rank / tau)
+  LAMBDA: 0.05  # temperature
+  LAMBDA_KAPPA: 0.0  # per-step temperature x (1 + LAMBDA_KAPPA * |kappa_ref|)
+
+  # ==== 3. CAR LIMITS: what the plans may command ===================================================================
+  # On the car the launch overrides MAX_STEER/MIN_STEER (max_steer) and MAX_SPEED (from v_max); in the sim these values apply.
+  WB: 0.324  # Wheelbase [m]
+  MIN_STEER: -0.38  # minimum steering angle [rad] (race-ready: 0.38; car ran 0.35 on 2026-11-30)
+  MAX_STEER: 0.38  # maximum steering angle [rad] (race-ready: 0.38; launch arg max_steer overrides)
+  MIN_ACCEL: -3.0  # minimum acceleration [m/ss]
+  MAX_ACCEL: 3.2  # maximum acceleration [m/ss] (FRENET_PLAN A-T3: = the raceline's a_x 3.2, measured on the car; was 3.0)
+  MIN_SPEED: 0.0  # minimum speed [m/s]
+  MAX_SPEED: 3.0  # maximum speed [m/s] (FRENET_PLAN A-T3: = the raceline's v_max 8.0, so its speed profile is used; was 2.5 = car first run)
+
+  # ==== 4. DYNAMICS MODEL: how MPPI predicts the car's motion for each sample =======================================
+  # 'kinematic' = bicycle model, no tyre slip (STEER_GAIN_K adds a simple understeer). 'st' = single-track model with
+  # tyres that slip and saturate at ST_MU x load (ST_* below; ignored by 'kinematic'). With 'st' set NODE_STEER_POSTMAP_TABLE
+  # (section 11) to null, or understeer is corrected twice. 'st' roughly doubles MPPI's compute per step.
+  # What to play with (most effect first): ST_MU = grip (lower = slower, wider corners; car fit 0.45-0.55, below 0.45 the
+  # model predicts spins). ST_C_SF/ST_C_SR = understeer balance, K = (1/C_SF - 1/C_SR)/(WB*ST_MU*9.81), car ~0.033.
+  # ST_I = turn-in speed (larger = slower). ST_M, ST_LF/LR, ST_H = mass and CG (gym values until the car is weighed).
+  # ST_SUBSTEPS = accuracy vs compute (keep >= 2).
+  DYN_MODEL: 'st'  # ST-TUNED 2026-12-03 (was 'kinematic'; kinematic: 'kinematic'). 'kinematic' or 'st'
+  ST_MU: 0.45             # friction coefficient
+  ST_C_SF: 6.0            # front cornering stiffness per unit load [1/rad]
+  ST_C_SR: 9.0            # rear cornering stiffness per unit load [1/rad]
+  ST_I: 0.06              # yaw inertia [kg m^2]
+  ST_LF: 0.155            # CG -> front axle [m] (ST_LF + ST_LR = WB 0.324)
+  ST_LR: 0.169            # CG -> rear axle [m]
+  ST_H: 0.074             # CG height [m]
+  ST_M: 3.74              # mass [kg] (gym default, not measured)
+  ST_V_MIN: 1.0           # kinematic below this speed [m/s]
+  ST_TIRE_SAT: true       # cap tyre force at ST_MU * load
+  ST_SUBSTEPS: 4          # integration sub-steps per DT
+  STEER_GAIN_K: 0.0  # rollout yaw rate = v tan(d) / (WB (1 + K v^2)) (understeer, still kinematic)
+
+  # ==== 5. FOLLOWING THE RACELINE: reference and tracking costs =====================================================
+  # The reference is the raceline ahead at a speed the car can reach ('reachable'). TRACK_D_PENALTY = cost of being
+  # sideways off the line (lowered near opponents by section 10), TRACK_LAG_PENALTY = cost of being ahead of/behind the
+  # reference point, VELOCITY_PENALTY = cost of missing the target speed. PROGRESS_PENALTY > 0 rewards distance covered
+  # (faster, but caused contacts in traffic in the sim). TRACK_DEVIATION_PENALTY is unused.
+  REF_MODE: 'reachable'
+  REF_V0: 'measured'  # reference speed starts at: 'measured' (car) or 'min' = min(measured, raceline)
+  TRACK_D_PENALTY: 0.5  # FRENET_PLAN step 11 (B-T4): full d weight 0.25 -> 0.5 (pull onto the line; ramp still lowers it to W_D_NEAR near an opponent)
+  TRACK_LAG_PENALTY: 0.25  # FRENET_PLAN step 10 (B-T3) tried 0.5: solo lap -0.28 s (17.66 -> 17.38), but opponent wall time 18 -> 31 s/run (p = 0.52); kept 0.25
+  FRENET_EXACT: true
+  HEADING_PENALTY: 0.2
+  VELOCITY_PENALTY: 3  # Jacob 2026-12-05 (was 1), as mppi_params.yaml
+  PROGRESS_PENALTY: 0
+  TRACK_DEVIATION_PENALTY: 0.25  # unused since FRENET_PLAN step 6: split into the two below
+
+  # ==== 6. SMOOTHNESS AND CORNERING LOAD ============================================================================
+  # Costs on changes of acceleration/steering between plan steps (small effect at 0.1), and an optional lateral-acceleration
+  # cost above AY_MAX (off at AY_PENALTY 0).
+  ACCELLERATION_PENALTY: 0.1
+  STEERING_ANGLE_PENALTY: 0.1
+  AY_MAX: 0.0  # lateral-acceleration cost: AY_PENALTY * max(0, |a_y| - AY_MAX)^2 per step
+  AY_PENALTY: 0.0
+
+  # ==== 7. WALLS ====================================================================================================
+  # Hard cost WALL_AVOIDANCE_PENALTY within CAR_RADIUS + WALL_BUBBLE of a wall; soft cost SOFT_WALL_AVOIDANCE_PENALTY
+  # within SOFT_WALL_BUBBLE (0 = off). FRONT_WALL > 0 also checks a point that far ahead of the rear axle.
+  WALL_AVOIDANCE_PENALTY: 600.0
+  CAR_RADIUS: 0.16
+  WALL_BUBBLE: 0.2
+  SOFT_WALL_BUBBLE: 0.6
+  SOFT_WALL_AVOIDANCE_PENALTY: 0.05
+  FRONT_WALL: 0.0  # > 0: also check the wall at this distance ahead of the rear axle [m]
+
+  # ==== 8. OPPONENTS: the avoidance bubble (how close is too close) =================================================
+  # Cost OPPONENT_AVOIDANCE_PENALTY x (bubble - distance)^2 when a plan point is inside the bubble. OPP_BODY true checks
+  # 3 points along our car (rear axle, middle, front) with radius OPP_BODY_R + OPPONENT_BUBBLE; false checks the rear
+  # axle only with CAR_RADIUS + OPPONENT_BUBBLE. EGO_REAR_M / EGO_FRONT_M / OPP_HALF_M = bumper distances used for gaps.
+  OPPONENT_AVOIDANCE_PENALTY: 450.0
+  OPP_BODY: true  # TUNED 2026-12-02 (was false): bumper-aware; the rear-axle-only check let the front bumper hit first. night 2: opponent distance from 3 points on the ego body (rear axle, middle, front)
+  OPP_BODY_R: 0.45  # contact radius for those points: ego half-width 0.16 + opponent half-length 0.29
+  OPPONENT_BUBBLE: 0.15  # OPPTRACK 2026-12-05 (was 0.10): +5 cm clearance. Car run 2026-12-05_18-40-27: 3 close calls stopped by the operator where opptrack planned to pass with only 12-17 cm predicted margin; 4 of 25 close encounters under 10 cm body clearance. Contact radius = OPP_BODY_R 0.45 + this
+  EGO_REAR_M: 0.12  # rear axle -> rear bumper
+  EGO_FRONT_M: 0.46  # rear axle -> front bumper
+  OPP_HALF_M: 0.29  # opponent center -> its bumpers
+
+  # ==== 9. OPPONENTS: where their positions come from (OPP_COST_MODE) ===============================================
+  # 'predicted' (default): the opponent_predictor node's 2 s paths (raceline-following, sideways offset converging onto
+  #             the raceline; static hold for parked objects), compared step by step with the plan.
+  # 'static'  : the opponent's current detected position only; every plan point is checked against it (no timing).
+  # 'kinematic': own short prediction from the detector, OPP_KIN_STEPS x DT ahead (4 x 0.1 s = 0.4 s), compared step by
+  #             step. OPP_KIN_MODEL 'cv' = straight line, 'ctrv' = arc with the measured turn rate (follows corners).
+  #             Position/velocity/turn rate from a fit over the last OPP_KIN_FIT_WINDOW s of detections.
+  #             OPP_KIN_AFTER: after the short prediction the opponent 'hold's its last spot or is 'drop'ped.
+  # 'static' and 'kinematic' read /opponents/detection_odom_0..2 directly, not the predictor.
+  OPP_COST_MODE: 'kinematic'  # OPPKIN 2026-12-05 (mppi_params.yaml: 'predicted'). own short prediction from the detector
+  OPP_RAW_TIMEOUT: 0.5  # OPPKIN 2026-12-05 (mppi_params.yaml: 0.3). car: 1 in 100 detection gaps is 0.33 s (15 Hz detector)
+  OPP_KIN_MODEL: 'track'  # OPPTRACK 2026-12-05 (oppkin: 'cv'). moving opponents: along the raceline at their measured along-track speed, keeping their current left/right offset; whole horizon, cost fading out (OPP_FADE_*)
+  OPP_KIN_STEPS: 8  # not used by OPP_KIN_MODEL 'track' (the fade replaces the cut-off); kept so 'cv'/'ctrv' still work from this file
+  OPP_KIN_AFTER: 'drop'  # OPPKIN 2026-12-05 (mppi_params.yaml: 'hold'). 'hold' got stuck behind slow opponents
+  OPP_KIN_STATIC_HOLD: true  # OPPKIN 2026-12-05: stopped objects as in predicted mode (opponent_predictor static hold, values in the opponent_predictor section below): still within static_hold_radius for static_hold_time -> held where last seen for the whole horizon, never dropped. Car run 2026-12-05_15-53-29: plain 'drop' saw a parked car only ~2 m ahead at 3 m/s
+  OPP_KIN_STATIC_TIMEOUT: 3.5  # OPPKIN 2026-12-05: a held static object is kept this long after its last detection [s] (= predicted mode: predictor stale_timeout 1.5 + MPPI opponent_timeout 2.0)
+  OPP_FADE_START: 0.5  # OPPTRACK 2026-12-05: a moving opponent's cost counts fully up to 0.5 s into the plan [s]
+  OPP_FADE_END: 1.5  # OPPTRACK 2026-12-05: ... then fades linearly to 0 at 1.5 s (parked objects never fade) [s]
+  OPP_TRACK_D_WINDOW: 0.25  # OPPTRACK 2026-12-05 (was 0.3, mean): line fit over the last 0.25 s of detections -> offset now + sideways speed [s]
+  OPP_TRACK_D_DECAY: 0.2  # OPPTRACK 2026-12-05 lane-change term: keeps moving sideways, fading out over 0.2 s (at most sideways speed x 0.2 s further) [s]. Tuned on 1,280 moving-opponent detections from the 7 car runs of 2026-12-05: offset error at 0.34/0.54/0.74 s ahead median 0.098/0.132/0.184 m vs 0.124/0.165/0.217 m holding the offset (0 = off)
+  OPP_TRACK_D_MAX: 1.0  # OPPTRACK 2026-12-05: predicted offset from the raceline capped at +-1.0 m (no swerving through walls) [m]
+  OPP_KIN_FIT_WINDOW: 0.8  # OPPKIN 2026-12-05 (mppi_params.yaml: 0.6). car 11-30 logs: static objects read as moving less often with 0.8 s
+  OPP_KIN_FIT_MIN_POINTS: 4    # kinematic: fewer detections in the window = straight-line fit, no turn rate
+  OPP_KIN_VMAX: 8.0           # kinematic: cap on the estimated opponent speed [m/s]
+  OPP_KIN_YAWRATE_MAX: 2.0     # ctrv: cap on the estimated turn rate [rad/s]
+  OPP_KIN_YAWRATE_VMIN: 0.7  # OPPKIN 2026-12-05 (mppi_params.yaml: 0.3). car: static objects read up to ~0.65 m/s from detection jitter
+
+  # ==== 10. OPPONENTS: following and passing ========================================================================
+  # FOLLOW_CAP true slows the target speed behind a close opponent (kept the car 2 m behind forever; off since 2026-12-02).
+  # D_RAMP lowers the raceline penalty (TRACK_D_PENALTY -> W_D_NEAR) near an opponent so going around it is cheap:
+  #   behind it: full weight beyond D_FAR, W_D_NEAR within D_NEAR (gap = our front bumper -> its rear bumper);
+  #   past it:   W_D_NEAR until MERGE_START, back to full at MERGE_END (gap = ITS FRONT bumper -> OUR REAR bumper).
+  # Larger MERGE_* = stay off the line longer before cutting back in front of the car just passed.
+  FOLLOW_CAP: false  # TUNED 2026-12-02 (was true): the cap kept the car 2 m behind opponents forever
+  FOLLOW_MARGIN: 1.0  # [m/s]
+  FOLLOW_DECEL: 2.0  # [m/s^2]
+  FOLLOW_BUFFER_M: 1.0  # [m]
+  D_RAMP: true  # False: always TRACK_D_PENALTY (as in step 6)
+  W_D_NEAR: 0.05  # d weight near the opponent [same units as TRACK_D_PENALTY]
+  D_FAR: 3.0  # [m] behind it: full weight beyond this bumper gap
+  D_NEAR: 0.58  # [m] behind it: W_D_NEAR within this gap (1 car length)
+  MERGE_START: 2.5  # WAS: 1.5 --- IS THIS BACK OF OUR CAR VS FRONT OF THEIR CAR?? ST-TUNED 2026-12-03 (was 0.58; kinematic/config G: 0.58). [m] past it: W_D_NEAR until this gap
+  MERGE_END: 4.0  # ST-TUNED 2026-12-03 (was 1.16; kinematic/config G: 1.16). [m] back to full d weight at this gap
+
+node_options:
+  # ==== 11. AFTER MPPI: what is done to the command before it is sent (node_options) ================================
+  # NODE_STEER_POSTMAP_TABLE boosts steering by speed to cancel the car's understeer (null with DYN_MODEL 'st').
+  # NODE_MIN_START_SPEED gets the car past the motor deadband from standstill. NODE_MPC_SMOOTH (off) refits the plan.
+  NODE_STEER_POSTMAP_TABLE: null  # ST-TUNED 2026-12-03 (the 'st' model includes understeer; kinematic: [[0, 1.0], [1.5, 1.0], [1.8, 0.93], [2.1, 0.8], [2.6, 0.74], [3.0, 0.72], [10, 0.72]])
+  NODE_MIN_START_SPEED: 0.45  # min speed command from rest [m/s]; 0 = off
+  NODE_STEER_POSTMAP_K: 0.0     # understeer gain for the steering post-map; 0 = off (the table is used)
+  NODE_SPEED_LOOKAHEAD: 1       # which plan step's speed is sent
+  NODE_MPC_SMOOTH: null         # [w_x, w_u, w_du_accel, w_du_steer] or null = off
+  NODE_SPEED_ANCHOR: 'previous'  # Jacob 2026-12-05, as mppi_params.yaml: chain speed commands (see mppi_node.py NODE_DEFAULTS)
+  NODE_SPEED_ANCHOR_GUARD: 0.8   # [m/s] 'previous' only: the command never differs from the measured speed by more
+
+# Read by opponent_predictor_node.py (the launch passes this file to it as config_file). Set only here: the
+# predictor stops with an error if a value is missing. Static-object hold, see CHANGES_12_4.md: an object that
+# stays within static_hold_radius of one spot for static_hold_time is predicted to stay there; it goes back to
+# the moving-opponent prediction as soon as it is farther than static_hold_radius from that spot.
+opponent_predictor:
+  static_hold_time: 0.75   # [s]; .inf = off (always the moving-opponent prediction)
+  static_hold_radius: 0.5  # [m]; anything slower than radius / time (0.67 m/s) counts as static

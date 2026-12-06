@@ -6,7 +6,13 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import yaml
-from numba import njit
+try:
+    from numba import njit
+except ImportError:   # GPU COPY: numba 0.59 needs numpy <= 1.26 but the GPU JAX needs numpy 2. njit is only used by
+    def njit(*args, **kwargs):   # InferEnv methods mppi_node never calls (it uses sample_wall_distance only)
+        if args and callable(args[0]) and not kwargs:
+            return args[0]
+        return lambda f: f
 from PIL import Image
 from scipy.ndimage import distance_transform_edt
 
