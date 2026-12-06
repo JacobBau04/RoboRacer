@@ -10,6 +10,15 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, Pyth
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
+# GPU COPY (~/f1tenth_gpu_ws): mppi_node runs with the GPU Python (CUDA JAX 0.7.2, numpy 2) instead of /usr/bin/python3.
+# JAX_PLATFORMS=cuda,cpu: planner on the GPU, small ops on the CPU; no GPU -> mppi_node refuses to start (no silent CPU fallback).
+# XLA_PYTHON_CLIENT_PREALLOCATE=false: take GPU memory as needed (the Orin shares its 8 GB with the CPU).
+GPU_PYTHON = os.environ.get('MPPI_GPU_PYTHON', os.path.expanduser('~/f1tenth_gpu_ws/venv/bin/python3'))
+GPU_ENV = {'JAX_PLATFORMS': 'cuda,cpu', 'XLA_PYTHON_CLIENT_PREALLOCATE': 'false'}
+if not os.access(GPU_PYTHON, os.X_OK):
+    raise RuntimeError(f'GPU copy: no GPU Python at {GPU_PYTHON} (set MPPI_GPU_PYTHON or recreate ~/f1tenth_gpu_ws/venv)')
+
+
 
 def generate_launch_description():
     bringup_share = get_package_share_directory('mppi_bringup')
@@ -36,6 +45,7 @@ def generate_launch_description():
                      output='screen', parameters=[{'waypoint_path': csv_path, 'waypoint_path_absolute': True,
                                                    'config_file': LaunchConfiguration('config')}])  # CHANGES_12_4.md
     mppi = Node(package='mppi', executable='mppi_node.py', name='mppi_node', output='screen',
+                prefix=GPU_PYTHON, additional_env=GPU_ENV,   # GPU COPY
                 parameters=[{'track': 'race3', 'wall_map_yaml': map_yaml, 'waypoint_path': csv_path,
                              'pose_offset': 0.0,
                              'delay_comp': ParameterValue(LaunchConfiguration('delay_comp'), value_type=float),

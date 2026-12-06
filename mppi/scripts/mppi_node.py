@@ -5,6 +5,16 @@ from typing import final
 
 import jax
 import jax.numpy as jnp
+# GPU COPY: CPU-by-default, GPU-for-the-planner. Every small JAX op in the node (warm-start shift, opponent arrays,
+# slicing, float() reads, stats) stays on the CPU exactly as in the original: on the Orin each tiny GPU op costs a
+# 1.5-3 ms round trip, which made the whole callback ~150 ms slower. Only mppi_step (the T-rollout work) is sent to
+# the GPU, through mppi_step_dev below: one transfer in, one out per cycle. Needs JAX_PLATFORMS=cuda,cpu.
+try:
+    MPPI_GPU = jax.devices('gpu')[0]
+except RuntimeError:
+    MPPI_GPU = None
+MPPI_CPU = jax.devices('cpu')[0]
+jax.config.update('jax_default_device', MPPI_CPU)
 import numpy as np
 import rclpy
 from ackermann_msgs.msg import AckermannDriveStamped
@@ -18,6 +28,8 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped
 from infer_env import InferEnv, load_wall_distance_field
+from perception_utils import load_static_hold_config, update_static_hold  # 2026-12-05: static hold, as the predictor
+from types import SimpleNamespace
 from rclpy.qos import qos_profile_sensor_data, QoSProfile, DurabilityPolicy
 from std_msgs.msg import Float32MultiArray, String
 import json
@@ -28,10 +40,15 @@ import math
 from collections import deque
 from rcl_interfaces.msg import ParameterDescriptor
 import threading
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-from matplotlib.collections import LineCollection
+try:   # GPU COPY: system matplotlib is built for numpy 1.x and fails under numpy 2 (needed by the GPU JAX); only
+    if int(__import__('numpy').__version__.split('.')[0]) >= 2:   # save_trajectory_snapshot uses it (snapshots off
+        raise ImportError('matplotlib skipped under numpy 2')         # by default); skip quietly instead of a traceback
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import LineCollection
+except ImportError:
+    matplotlib = plt = LineCollection = None
 
 '''
 
@@ -127,6 +144,10 @@ NODE_DEFAULTS = {
     'NODE_MIN_START_SPEED': 0.45,
     'NODE_SPEED_ANCHOR': 'measured',
     'NODE_SPEED_ANCHOR_GUARD': 0.8,
+    # GPU COPY: skip a pose callback if the last planning step started less than this long ago [s]; 0 = off (plan on
+    # every pose, as the original). The warm start shifts the plan by one DT (0.1 s) per planning step, so planning far
+    # faster than ~10 Hz would change the controller; on the GPU the planner could otherwise run at the pose rate (25 Hz).
+    'NODE_MIN_PERIOD_S': 0.0,
 }
 SPEED_ANCHORS = ('measured', 'previous')
 ANCHOR_MAX_GAP_S = 0.3      # longer than this since the last command (or since /teleop): re-anchor on v_meas
@@ -310,9 +331,25 @@ class MPPIConfig:
     # by OPPONENT_AVOIDANCE_PENALTY. The follow cap and the d-weight ramp read the same opponent positions.
     OPP_COST_MODE: str = 'predicted'   # 'predicted', 'static' or 'kinematic'
     OPP_KIN_STEPS: int = 4             # kinematic: predicted steps of DT (4 x 0.1 s = 0.4 s ahead)
+    OPP_KIN_STEPS_CORNER: int = 0      # 2026-12-05 'cv'/'ctrv': steps when the opponent is cornering; OPP_KIN_STEPS is
+                                       # then the straight value. Blended on the sharpest raceline curvature over the
+                                       # stretch it will drive in the straight window: |kappa| <= OPP_KIN_KAPPA_STRAIGHT
+                                       # -> OPP_KIN_STEPS, >= OPP_KIN_KAPPA_CORNER -> this, linear between. 0 = off.
+    OPP_KIN_KAPPA_STRAIGHT: float = 0.1  # [1/m] (radius 10 m) at or below: straight
+    OPP_KIN_KAPPA_CORNER: float = 0.3    # [1/m] (radius 3.3 m) at or above: corner
     OPP_KIN_AFTER: str = 'hold'        # kinematic, plan steps after OPP_KIN_STEPS: 'hold' = the opponent stays at its
                                        # last predicted position (conservative; also costs following it at equal speed),
                                        # 'drop' = no opponent cost after the short prediction
+    OPP_KIN_STATIC_HOLD: bool = False  # 2026-12-05 static/kinematic: the opponent predictor's static-object hold
+                                       # (perception_utils.update_static_hold, same static_hold_time / static_hold_radius
+                                       # from the config file's opponent_predictor section): an object that stays within
+                                       # static_hold_radius of one spot for static_hold_time is held at the spot where it
+                                       # was last seen for the WHOLE horizon (never dropped); it goes back to the moving
+                                       # model as soon as it leaves that radius. False = off (unchanged behaviour).
+                                       # Car 2026-12-05_15-53-29: with plain 'drop' a parked car entered the cost only
+                                       # ~2 m ahead at 3 m/s.
+    OPP_KIN_STATIC_TIMEOUT: float = 3.5  # static hold: keep a held object this long after its last detection [s]
+                                       # (= predicted mode: predictor stale_timeout 1.5 s + MPPI opponent_timeout 2.0 s)
     OPP_KIN_FIT_WINDOW: float = 0.6    # kinematic: position, velocity and turn rate from a least-squares quadratic fit
                                        # through the detections of the last OPP_KIN_FIT_WINDOW s (denoises the LiDAR jitter;
                                        # 0.6 s beat step-to-step differences on straights, sweepers and the hairpin)
@@ -320,6 +357,31 @@ class MPPIConfig:
     OPP_KIN_VMAX: float = 6.0          # kinematic: cap on the estimated opponent speed [m/s] (detection noise)
     OPP_KIN_MODEL: str = 'cv'          # kinematic motion model: 'cv' = constant velocity (straight line),
                                        # 'ctrv' = constant speed and turn rate (arc; follows the opponent through corners)
+                                       # 'track' (2026-12-05) = along the raceline at its measured along-track speed,
+                                       # keeping its current left/right offset from the raceline, over the whole
+                                       # horizon; its cost fades out with time (OPP_FADE_START/END). OPP_KIN_STEPS
+                                       # and OPP_KIN_AFTER are not used by 'track'.
+    OPP_FADE_START: float = 0.5        # 'track': a moving opponent's cost counts fully up to this time into the plan [s]
+    OPP_FADE_END: float = 1.5          # 'track': ... then fades linearly to 0 at this time (parked objects never fade)
+    OPP_TRACK_D_WINDOW: float = 0.3    # 'track': its offset from the raceline from the detections of the last [s]
+                                       # (OPP_TRACK_D_DECAY 0: their mean, held; > 0: a line fit = offset now + sideways
+                                       # speed). At most OPP_KIN_FIT_WINDOW (the history kept).
+    OPP_TRACK_D_DECAY: float = 0.0     # 2026-12-05 'track' lane-change term: the opponent keeps moving sideways at its
+                                       # measured sideways speed, fading out with this time constant [s]:
+                                       # d(t) = d_now + v_d * T * (1 - exp(-t / T)), so at most v_d * T further.
+                                       # 0 = off (offset held, the mean over OPP_TRACK_D_WINDOW).
+    OPP_TRACK_D_MAX: float = 1.0       # 'track' with OPP_TRACK_D_DECAY > 0: predicted offset capped at +-this [m]
+    OPP_BUBBLE_GROW: bool = False      # 2026-12-05 GPU COPY, OPP_COST_MODE 'kinematic' only. False: fixed round bubble
+                                       # (as before). True: a MOVING opponent's bubble widens SIDEWAYS (perpendicular
+                                       # to its predicted direction of travel) the further ahead in time the plan step
+                                       # is: + min(RATE * t, MAX) [m]; front/back unchanged. Parked / absent opponents
+                                       # (prediction not moving) keep the fixed bubble. Why: car run 2026-12-05_20-34-13
+                                       # contact at 41.6 s (opponent swung 0.5 m sideways in 0.4 s at a corner exit);
+                                       # over 1,900 moving-opponent detections the sideways error of the best
+                                       # prediction ('track', offset held) is 0.42 m (p90) at 0.5 s and 0.61 m at 1 s.
+    OPP_BUBBLE_GROW_RATE: float = 0.4  # OPP_BUBBLE_GROW: sideways widening per second of prediction [m/s]
+    OPP_BUBBLE_GROW_MAX: float = 0.4   # OPP_BUBBLE_GROW: cap on the widening [m] (0.4: a pass still fits in ~92% of
+                                       # the opponent positions seen on race3_final; 0.6: ~80%)
     OPP_KIN_YAWRATE_MAX: float = 2.0   # ctrv: cap on the estimated turn rate [rad/s] (~ speed / tightest corner radius)
     OPP_KIN_YAWRATE_VMIN: float = 0.3  # ctrv: below this speed the heading is meaningless: no turn rate (straight line)
     OPP_RAW_TIMEOUT: float = 0.3       # static/kinematic: ignore a detection older than this [s]
@@ -512,7 +574,7 @@ def rollout(x0, U, cfg):
 
 
 def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
-         debug=False, return_components=False, w_d=None):
+         debug=False, return_components=False, w_d=None, opp_w=None):
     """
     Cost of each step of one trajectory (README Section III.a): c[t] is the cost
     of applying u_t and reaching x_{t+1}
@@ -723,12 +785,32 @@ def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
     def opponent_cost_kinematic(X, opponent_xy_0, opponent_xy_1, opponent_xy_2):
         """'kinematic': time-aligned against the constant-velocity prediction (predict_opponent_kinematic:
         row k = the opponent at plan step k + 1; after OPP_KIN_STEPS held there or parked far away, OPP_KIN_AFTER).
-        Plan step k vs predicted step k."""
+        Plan step k vs predicted step k. 2026-12-05: opp_w (3, H), only with OPP_KIN_MODEL 'track' = the weight of
+        each opponent at each step (the fade); None = every step counts fully (unchanged)."""
         pts, thr = _ego_points_and_threshold(X)
         total = jnp.zeros(X.shape[0] - 1)
-        for o in (opponent_xy_0, opponent_xy_1, opponent_xy_2):
-            d = jnp.stack([jnp.linalg.norm(q - o, axis=1) for q in pts])  # step k vs row k
-            total = total + jnp.maximum(thr - jnp.min(d, axis=0), 0.0) ** 2
+        if cfg.OPP_BUBBLE_GROW:   # 2026-12-05: sideways-growing bubble (see MPPIConfig.OPP_BUBBLE_GROW)
+            n = X.shape[0] - 1
+            grow = jnp.minimum(cfg.OPP_BUBBLE_GROW_RATE * (jnp.arange(n) + 1) * cfg.DT, cfg.OPP_BUBBLE_GROW_MAX)
+        for i, o in enumerate((opponent_xy_0, opponent_xy_1, opponent_xy_2)):
+            if cfg.OPP_BUBBLE_GROW:
+                # direction of travel at each row: backward difference (row 0: forward), so the row before a
+                # 'drop' jump to (1000, 1000) keeps its real direction
+                step = jnp.concatenate([o[1:2] - o[0:1], o[1:] - o[:-1]], axis=0)          # (H, 2)
+                slen = jnp.linalg.norm(step, axis=1)
+                moving = (slen > 0.3 * cfg.DT) & (slen < 2.0 * cfg.OPP_KIN_VMAX * cfg.DT)  # > 0.3 m/s, not a jump
+                tan = step / jnp.maximum(slen, 1e-6)[:, None]
+                scale = thr / (thr + jnp.where(moving, grow, 0.0))                        # 1 = round bubble
+                def _dist(q):   # ellipse: along-track distance as is, sideways distance shrunk by scale
+                    r = q - o
+                    along = r[:, 0] * tan[:, 0] + r[:, 1] * tan[:, 1]
+                    side = r[:, 0] * tan[:, 1] - r[:, 1] * tan[:, 0]
+                    return jnp.where(moving, jnp.sqrt(along ** 2 + (side * scale) ** 2), jnp.linalg.norm(r, axis=1))
+                d = jnp.stack([_dist(q) for q in pts])
+            else:
+                d = jnp.stack([jnp.linalg.norm(q - o, axis=1) for q in pts])  # step k vs row k
+            c = jnp.maximum(thr - jnp.min(d, axis=0), 0.0) ** 2
+            total = total + (c if opp_w is None else c * opp_w[i])
         return total
 
     def accelleration_delta(U):
@@ -852,7 +934,8 @@ def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
 
 
 @partial(jax.jit, static_argnames=("cfg", "wall_env"))
-def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env, w_d, kappa_ref=None):
+def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env, w_d, kappa_ref=None,
+              opp_w=None):
     """
     One MPPI update (README Section IV)
     :param key: JAX random key, a new one at every call
@@ -914,7 +997,7 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, w
 
     # w_d (FRENET_PLAN step 6): the d weight for this callback, the same for every sample
     cost_vectorized = jax.vmap(lambda Xk, Uk: cost(Xk, Uk, ref, cfg, opponent_xy_0, opponent_xy_1,
-                                                   opponent_xy_2, wall_env, w_d=w_d))
+                                                   opponent_xy_2, wall_env, w_d=w_d, opp_w=opp_w))
     S_array = cost_vectorized(all_trajectories, sampled_controls)
     cost_to_go = jnp.flip(jnp.cumsum(jnp.flip(S_array, axis=1), axis=1),axis=1)
     
@@ -1050,12 +1133,27 @@ def frenet_cheap_vs_exact(X, ref):
     return float(np.max(np.abs(d_cheap - d_exact))), float(np.max(np.abs(lag_cheap - lag_exact)))
 
 
+def mppi_step_dev(key, U, x0, ref, cfg, opponent_xy_0, opponent_xy_1, opponent_xy_2, wall_env, w_d, kappa_ref=None,
+                  opp_w=None):
+    """GPU COPY: mppi_step on MPPI_GPU (its array inputs are moved there, so the compiled step runs on the GPU),
+    returned the same way the node uses it: the new U, the sampled costs and the ESS back on the CPU (one transfer);
+    the sampled paths / controls stay on the GPU (only snapshots and one stats figure read them)."""
+    if MPPI_GPU is None:
+        raise RuntimeError('GPU copy: no GPU device (JAX_PLATFORMS must include cuda)')
+    put = lambda a: None if a is None else jax.device_put(a, MPPI_GPU)
+    U_new, paths, costs, controls, ess = mppi_step(
+        put(key), put(U), put(x0), put(ref), cfg, put(opponent_xy_0), put(opponent_xy_1), put(opponent_xy_2),
+        wall_env, put(w_d), put(kappa_ref), opp_w=put(opp_w))
+    U_new, costs, ess = jax.device_put((U_new, costs, ess), MPPI_CPU)
+    return U_new, paths, costs, controls, ess
+
+
 @partial(jax.jit, static_argnames=("cfg", "wall_env"))
-def cost_terms(X, U, ref, cfg, opponent_xy_0, opponent_xy_1, opponent_xy_2, wall_env, w_d):
+def cost_terms(X, U, ref, cfg, opponent_xy_0, opponent_xy_1, opponent_xy_2, wall_env, w_d, opp_w=None):
     """Each cost term of one trajectory, summed over the horizon. Compiled: called
     uncompiled, cost() took ~21 ms per pose on the Jetson."""
     return cost(X, U, ref, cfg, opponent_xy_0, opponent_xy_1, opponent_xy_2, wall_env,
-                return_components=True, w_d=w_d)
+                return_components=True, w_d=w_d, opp_w=opp_w)
 
 def save_trajectory_snapshot(
     paths, costs, selected, ref,
@@ -1063,6 +1161,8 @@ def save_trajectory_snapshot(
     wall_sdf, wall_origin, wall_resolution, filename,
     best_breakdown, selected_breakdown
 ):
+    if plt is None:   # GPU COPY: matplotlib unavailable under numpy 2
+        return
     fig, ax = plt.subplots(figsize=(10, 9))
 
     costs = np.asarray(costs)
@@ -1398,6 +1498,7 @@ class MPPI(Node):
         # (slot i keeps its identity until the detector's track times out)
         self.raw_opp = [None, None, None]   # per slot: dict(t, stamp, xy, v, psi, r) or None (fitted state)
         self.raw_opp_hist = [deque(), deque(), deque()]   # per slot: recent (stamp, x, y) detections for the fit
+        self.static_state = None   # 2026-12-05: per-slot static-hold state (OPP_KIN_STATIC_HOLD), set after the config loads
         self.raw_opp_subs = [
             self.create_subscription(Odometry, f'/opponents/detection_odom_{i}',
                                      (lambda msg, i=i: self.raw_detection_callback(i, msg)), qos_profile_sensor_data)
@@ -1536,15 +1637,55 @@ class MPPI(Node):
         # 2026-12-04: reject misspelled mode names instead of silently using another mode
         if self.config.OPP_COST_MODE not in ('predicted', 'static', 'kinematic'):
             raise ValueError(f"OPP_COST_MODE must be 'predicted', 'static' or 'kinematic', got {self.config.OPP_COST_MODE!r}")
-        if self.config.OPP_KIN_MODEL not in ('cv', 'ctrv'):
-            raise ValueError(f"OPP_KIN_MODEL must be 'cv' or 'ctrv', got {self.config.OPP_KIN_MODEL!r}")
+        if self.config.OPP_KIN_MODEL not in ('cv', 'ctrv', 'track'):
+            raise ValueError(f"OPP_KIN_MODEL must be 'cv', 'ctrv' or 'track', got {self.config.OPP_KIN_MODEL!r}")
+        if not (0 <= self.config.OPP_KIN_STEPS_CORNER <= self.config.H):
+            raise ValueError(f'OPP_KIN_STEPS_CORNER must be 0..H, got {self.config.OPP_KIN_STEPS_CORNER}')
+        if not (0.0 <= self.config.OPP_KIN_KAPPA_STRAIGHT < self.config.OPP_KIN_KAPPA_CORNER):
+            raise ValueError('need 0 <= OPP_KIN_KAPPA_STRAIGHT < OPP_KIN_KAPPA_CORNER')
+        if self.config.OPP_TRACK_D_DECAY < 0.0 or self.config.OPP_TRACK_D_MAX <= 0.0 or self.config.OPP_TRACK_D_WINDOW <= 0.0:
+            raise ValueError('need OPP_TRACK_D_DECAY >= 0, OPP_TRACK_D_MAX > 0, OPP_TRACK_D_WINDOW > 0')
+        if not (0.0 <= self.config.OPP_FADE_START < self.config.OPP_FADE_END):
+            raise ValueError(f'need 0 <= OPP_FADE_START < OPP_FADE_END, got {self.config.OPP_FADE_START}, '
+                             f'{self.config.OPP_FADE_END}')
         if self.config.OPP_KIN_AFTER not in ('hold', 'drop'):
             raise ValueError(f"OPP_KIN_AFTER must be 'hold' or 'drop', got {self.config.OPP_KIN_AFTER!r}")
+        if not isinstance(self.config.OPP_BUBBLE_GROW, bool):   # YAML 'false' is a bool; "false" in quotes would be truthy
+            raise ValueError(f'OPP_BUBBLE_GROW must be true or false (no quotes), got {self.config.OPP_BUBBLE_GROW!r}')
+        if self.config.OPP_BUBBLE_GROW_RATE < 0.0 or self.config.OPP_BUBBLE_GROW_MAX < 0.0:
+            raise ValueError('need OPP_BUBBLE_GROW_RATE >= 0 and OPP_BUBBLE_GROW_MAX >= 0')
+        if self.config.OPP_BUBBLE_GROW and self.config.OPP_COST_MODE != 'kinematic':
+            raise ValueError(f"OPP_BUBBLE_GROW only works with OPP_COST_MODE 'kinematic', got {self.config.OPP_COST_MODE!r}")
+        # 2026-12-05: static-object hold for static/kinematic mode, the opponent predictor's logic and values
+        self.static_state = None
+        if self.config.OPP_KIN_STATIC_HOLD and self.config.OPP_COST_MODE in ('static', 'kinematic'):
+            _hold_t, _hold_r = load_static_hold_config(_cfg_path)
+            # track_reset_timeout 0.8 = the predictor's (a longer detection gap restarts the still-timer)
+            self.static_state = [SimpleNamespace(track_reset_timeout=0.8, static_hold_time=_hold_t,
+                                                 static_hold_radius=_hold_r) for _ in range(3)]
         if self.config.DYN_MODEL not in ('kinematic', 'st'):
             raise ValueError(f"DYN_MODEL must be 'kinematic' or 'st', got {self.config.DYN_MODEL!r}")
+        if MPPI_GPU is None:
+            raise RuntimeError('GPU copy: no GPU device found; refusing to plan 4096 rollouts on the CPU')
+        self.get_logger().info(f'GPU COPY: JAX {jax.__version__}: planner on {MPPI_GPU}, everything else on {MPPI_CPU}, '
+                               f'T = {self.config.T} rollouts, NODE_MIN_PERIOD_S {self.night_node.get("NODE_MIN_PERIOD_S", 0.0)}')
         self.get_logger().info(f'OPPONENT COST MODE {self.config.OPP_COST_MODE}'
-                               + (f' (model {self.config.OPP_KIN_MODEL}, steps {self.config.OPP_KIN_STEPS}, after: {self.config.OPP_KIN_AFTER})'
+                               + (f' (model {self.config.OPP_KIN_MODEL}, '
+                                  + (f'fade {self.config.OPP_FADE_START}-{self.config.OPP_FADE_END} s, offset window {self.config.OPP_TRACK_D_WINDOW} s, '
+                                       + (f'lane change T {self.config.OPP_TRACK_D_DECAY} s (max {self.config.OPP_TRACK_D_MAX} m)'
+                                          if self.config.OPP_TRACK_D_DECAY > 0 else 'lane change off')
+                                     if self.config.OPP_KIN_MODEL == 'track'
+                                     else f'steps {self.config.OPP_KIN_STEPS}'
+                                          + (f' straight / {self.config.OPP_KIN_STEPS_CORNER} corner (kappa {self.config.OPP_KIN_KAPPA_STRAIGHT}-{self.config.OPP_KIN_KAPPA_CORNER})'
+                                             if self.config.OPP_KIN_STEPS_CORNER > 0 else '')
+                                          + f', after: {self.config.OPP_KIN_AFTER}')
+                                  + (f', static hold {self.static_state[0].static_hold_time} s / {self.static_state[0].static_hold_radius} m,'
+                                     f' kept {self.config.OPP_KIN_STATIC_TIMEOUT} s' if self.static_state else ', static hold off') + ')'
                                   if self.config.OPP_COST_MODE == 'kinematic' else ''))
+        self.get_logger().info(
+            f'OPPONENT BUBBLE: {self.config.OPP_BODY_R + self.config.OPPONENT_BUBBLE if self.config.OPP_BODY else self.config.CAR_RADIUS + self.config.OPPONENT_BUBBLE:.2f} m, '
+            + (f'GROWING sideways for moving opponents: + {self.config.OPP_BUBBLE_GROW_RATE} m/s x time ahead, max + {self.config.OPP_BUBBLE_GROW_MAX} m'
+               if self.config.OPP_BUBBLE_GROW else 'FIXED (OPP_BUBBLE_GROW false)'))
         self.get_logger().info(f'HOUSTON NIGHT overrides: {_ov} node: {self.night_node} '
                                f'| MAX_STEER {self.config.MAX_STEER} MAX_SPEED {self.config.MAX_SPEED} WEIGHTING {self.config.WEIGHTING} '
                                f'PER_STEP {self.config.WEIGHT_PER_STEP} CORR {self.config.STEER_NOISE_CORR}')
@@ -1582,8 +1723,17 @@ class MPPI(Node):
         self.w_d_full = jnp.asarray(self.config.TRACK_D_PENALTY, dtype=jnp.float32)
         self.last_w_d = self.w_d_full
         self.last_opp_gap = float('nan')
+        # 2026-12-05 OPP_KIN_MODEL 'track': per-opponent per-step cost weights (the fade), always a float32 (3, H)
+        # array so mppi_step compiles once; None in every other mode (mppi_step and cost() exactly as before)
+        self.track_model = (self.config.OPP_COST_MODE == 'kinematic' and self.config.OPP_KIN_MODEL == 'track')
+        self.opp_w_ones = jnp.ones((3, self.config.H), dtype=jnp.float32) if self.track_model else None
+        self.last_opp_w = self.opp_w_ones
+        _t = (np.arange(self.config.H) + 1) * self.config.DT             # time into the plan of row k
+        self.fade = np.clip((self.config.OPP_FADE_END - _t) / (self.config.OPP_FADE_END - self.config.OPP_FADE_START),
+                            0.0, 1.0).astype(np.float32)
+        self.trk_hist = [deque(), deque(), deque()]   # 'track': per slot recent (stamp, s unwrapped, d)
 
-        mppi_step(
+        mppi_step_dev(   # GPU COPY: warm-up compile on the GPU, same path as the real calls
             self.key,
             self.U,
             jnp.zeros(self.config.NX),
@@ -1594,7 +1744,8 @@ class MPPI(Node):
             self.opponent_xy_2,
             self.wall_env,
             self.w_d_full,
-            jnp.zeros(self.config.H, dtype=jnp.float32)   # HOUSTON NIGHT: same signature as the real calls
+            jnp.zeros(self.config.H, dtype=jnp.float32),   # HOUSTON NIGHT: same signature as the real calls
+            opp_w=self.opp_w_ones
         )
 
         if self.publish_debug:
@@ -1617,7 +1768,7 @@ class MPPI(Node):
             parked = strong(np.full((cfg.H, 2), 1000.0))
             cost_terms(jnp.zeros((cfg.H + 1, cfg.NX)), self.U,
                        jnp.zeros((cfg.H + 1, cfg.NX)), cfg, parked, parked, parked, self.wall_env,
-                       self.w_d_full)
+                       self.w_d_full, opp_w=self.opp_w_ones)
             self.get_logger().info('publish_debug: /mppi/stats and /mppi/config on')
 
     def publish_stats(self, t_start, mppi_ms, callback_ms, state, ref_path, selected,
@@ -1628,7 +1779,7 @@ class MPPI(Node):
         t_stats = time.perf_counter()
         cfg = self.config
         terms = cost_terms(selected, self.U, ref_path, cfg, *[strong(o) for o in opponents],
-                           self.wall_env, self.last_w_d)
+                           self.wall_env, self.last_w_d, opp_w=self.last_opp_w)
         terms = {k: float(v) for k, v in terms.items()}
         # step-0 weights exactly as mppi_step computes them, for the effective sample size
         c = np.asarray(sampled_costs, dtype=np.float64)
@@ -1640,7 +1791,7 @@ class MPPI(Node):
         opp_min, active = [], []
         for opp in opponents:
             o = np.asarray(opp)
-            on = bool(np.abs(o).max() < 900.0)        # inactive = parked at (1000, 1000)
+            on = self.opp_slot_on(o)                  # inactive = parked at (1000, 1000)
             active.append(1.0 if on else 0.0)
             opp_min.append(float(np.linalg.norm(plan_xy - o, axis=1).min()) if on else np.nan)
         period_ms = (np.nan if self.last_callback_time is None
@@ -1754,6 +1905,10 @@ class MPPI(Node):
         hist = self.raw_opp_hist[slot]
         if hist and stamp <= hist[-1][0]:          # same or older scan: keep the stored state
             return
+        st = None
+        if self.static_state is not None:          # 2026-12-05: the predictor's static hold, every accepted detection
+            st = self.static_state[slot]
+            update_static_hold(st, float(x), float(y), stamp)
         if hist and stamp - hist[-1][0] > 0.5:     # track gap: start the fit over
             hist.clear()
         hist.append((stamp, float(x), float(y)))
@@ -1776,8 +1931,89 @@ class MPPI(Node):
                                   -cfg.OPP_KIN_YAWRATE_MAX, cfg.OPP_KIN_YAWRATE_MAX))
         speed = float(np.hypot(*v))
         psi = float(np.arctan2(v[1], v[0])) if speed >= cfg.OPP_KIN_YAWRATE_VMIN else None
-        self.raw_opp[slot] = {'t': now, 'stamp': stamp, 'xy': np.asarray(xy, dtype=np.float64),
-                              'v': np.asarray(v, dtype=np.float64), 'psi': psi, 'r': r if psi is not None else 0.0}
+        trk = self.track_state(slot, stamp, float(x), float(y)) if self.track_model else None
+        self.raw_opp[slot] = {'t': now, 'stamp': stamp, 'xy': np.asarray(xy, dtype=np.float64), 'trk': trk,
+                              'v': np.asarray(v, dtype=np.float64), 'psi': psi, 'r': r if psi is not None else 0.0,
+                              'static': bool(st is not None and st.static_hold),
+                              'static_xy': np.asarray(st.static_xy if st is not None else xy, dtype=np.float64)}
+
+    def track_frame(self, x, y):
+        """Raceline coordinates of point (x, y): s = arc length along the raceline [m], d = offset from it
+        (+ = left) [m]. Nearest raceline point, then the exact projection on its segment direction."""
+        if not hasattr(self, 'trk_tx'):            # raceline segment directions, computed once
+            nx = np.roll(self.ref_x, -1) - self.ref_x
+            ny = np.roll(self.ref_y, -1) - self.ref_y
+            n = np.maximum(np.hypot(nx, ny), 1e-6)
+            self.trk_tx, self.trk_ty = nx / n, ny / n
+        i = int(np.argmin((self.ref_x - x) ** 2 + (self.ref_y - y) ** 2))
+        ex, ey = x - self.ref_x[i], y - self.ref_y[i]
+        s = (self.ref_s[i] + ex * self.trk_tx[i] + ey * self.trk_ty[i]) % self.ref_len
+        d = -ex * self.trk_ty[i] + ey * self.trk_tx[i]
+        return float(s), float(d)
+
+    def track_point(self, s):
+        """(x, y) arrays of the raceline at arc lengths s (any shape, wrapped to the lap), and its unit
+        left normal there, linearly interpolated between raceline points."""
+        s = np.mod(np.asarray(s, dtype=np.float64), self.ref_len)
+        i = np.clip(np.searchsorted(self.ref_s, s, side='right') - 1, 0, len(self.ref_s) - 1)
+        a = s - self.ref_s[i]                                   # distance past point i
+        x = self.ref_x[i] + a * self.trk_tx[i]
+        y = self.ref_y[i] + a * self.trk_ty[i]
+        return x, y, -self.trk_ty[i], self.trk_tx[i]            # point, left normal
+
+    def track_state(self, slot, stamp, x, y):
+        """OPP_KIN_MODEL 'track' (2026-12-05): from this detection and the last OPP_KIN_FIT_WINDOW s of them,
+        the opponent's along-track position and speed (least-squares line through s(t), s unwrapped across
+        the lap line) and its offset from the raceline d: OPP_TRACK_D_DECAY 0 = mean d over the last
+        OPP_TRACK_D_WINDOW s; > 0 (2026-12-05) = least-squares line through those d(t): d now and sideways speed v_d."""
+        cfg = self.config
+        s, d = self.track_frame(x, y)
+        hist = self.trk_hist[slot]
+        if hist and stamp - hist[-1][0] > 0.5:     # track gap: start over (same rule as the xy fit)
+            hist.clear()
+        if hist:                                   # unwrap s across the start/finish line
+            prev = hist[-1][1]
+            s = prev + ((s - prev % self.ref_len + self.ref_len / 2) % self.ref_len - self.ref_len / 2)
+        hist.append((stamp, s, d))
+        while hist and hist[0][0] < stamp - cfg.OPP_KIN_FIT_WINDOW - 1e-9:
+            hist.popleft()
+        h = np.asarray(hist, dtype=np.float64)
+        s0, v_s = h[-1, 1], 0.0
+        if len(h) >= 2:
+            tt = h[:, 0] - stamp
+            coef = np.linalg.lstsq(np.vander(tt, 2, increasing=True), h[:, 1], rcond=None)[0]
+            s0, v_s = float(coef[0]), float(np.clip(coef[1], 0.0, cfg.OPP_KIN_VMAX))   # forward only, capped
+        hd = h[h[:, 0] >= stamp - cfg.OPP_TRACK_D_WINDOW - 1e-9]
+        if cfg.OPP_TRACK_D_DECAY <= 0.0:                 # offset held: the mean (unchanged behaviour)
+            return {'s': s0, 'v_s': v_s, 'd': float(np.mean(hd[:, 2])), 'v_d': 0.0}
+        d0, v_d = float(hd[-1, 2]), 0.0                  # lane-change term: offset now + sideways speed
+        if len(hd) >= 2:
+            coef = np.linalg.lstsq(np.vander(hd[:, 0] - stamp, 2, increasing=True), hd[:, 2], rcond=None)[0]
+            d0, v_d = float(coef[0]), float(coef[1])
+        return {'s': s0, 'v_s': v_s, 'd': d0, 'v_d': v_d}
+
+    def predict_opponent_track(self, det, now):
+        """OPP_KIN_MODEL 'track': (H, 2) array, row k = the opponent at plan step k + 1 (delay_comp + (k + 1) DT
+        after now, plus the detection's age): s0 + v_s * tau along the raceline, d to the left of it; with
+        OPP_TRACK_D_DECAY T > 0, d(tau) = d + v_d * T * (1 - exp(-tau / T)), capped at +-OPP_TRACK_D_MAX."""
+        trk = det['trk']
+        cfg = self.config
+        age = max(0.0, now - det['t'])
+        tau = age + self.delay_comp + (np.arange(cfg.H) + 1) * cfg.DT
+        x, y, nx, ny = self.track_point(trk['s'] + trk['v_s'] * tau)
+        d = trk['d']
+        if cfg.OPP_TRACK_D_DECAY > 0.0:
+            T = cfg.OPP_TRACK_D_DECAY
+            d = np.clip(trk['d'] + trk.get('v_d', 0.0) * T * (1.0 - np.exp(-tau / T)), -cfg.OPP_TRACK_D_MAX, cfg.OPP_TRACK_D_MAX)
+        return np.stack([x + d * nx, y + d * ny], axis=1).astype(np.float32)
+
+    def raw_opp_fresh(self, det, now):
+        """True if raw detection state `det` is recent enough to use: OPP_RAW_TIMEOUT, or OPP_KIN_STATIC_TIMEOUT
+        while it is held as a static object (2026-12-05, as long as predicted mode keeps a stopped car)."""
+        if det is None:
+            return False
+        limit = self.config.OPP_KIN_STATIC_TIMEOUT if det.get('static') else self.config.OPP_RAW_TIMEOUT
+        return 0.0 <= now - det['t'] <= limit
 
     def predict_opponent_kinematic(self, det, now):
         """Kinematic prediction of one opponent, as an (H, 2) array aligned with the plan: row k = its position
@@ -1787,7 +2023,7 @@ class MPPI(Node):
                       'ctrv': arc at constant speed s and turn rate r from heading psi0:
                               x(t) = x0 + s/r (sin(psi0 + r t) - sin psi0),  y(t) = y0 - s/r (cos(psi0 + r t) - cos psi0)"""
         H, dt = self.config.H, self.config.DT
-        n = max(1, min(int(self.config.OPP_KIN_STEPS), H))
+        n = max(1, min(self.kin_steps(det), H))
         age = max(0.0, now - det['t'])
         steps = np.minimum(np.arange(1, H + 1), n)                  # 1..n, then held at n
         tau = age + self.delay_comp + steps * dt                     # seconds after the detection
@@ -1802,17 +2038,51 @@ class MPPI(Node):
             rows[n:] = 1000.0
         return rows
 
+    def kin_steps(self, det):
+        """Prediction steps for one moving opponent (2026-12-05): OPP_KIN_STEPS on straights, OPP_KIN_STEPS_CORNER
+        in corners, linear between, from the sharpest raceline |kappa| over the stretch it will drive in the
+        straight window (from its nearest raceline point, at least 0.5 m). OPP_KIN_STEPS_CORNER 0: OPP_KIN_STEPS."""
+        cfg = self.config
+        n_str = int(cfg.OPP_KIN_STEPS)
+        if cfg.OPP_KIN_STEPS_CORNER <= 0:
+            return n_str
+        s0 = self.raceline_s(det['xy'])
+        dist = max(0.5, float(np.hypot(*det['v'])) * (self.delay_comp + n_str * cfg.DT))
+        ahead = np.mod(self.ref_s - s0, self.ref_len) <= dist
+        kmax = float(np.max(np.abs(self.ref_kappa[ahead]))) if np.any(ahead) else 0.0
+        f = float(np.clip((kmax - cfg.OPP_KIN_KAPPA_STRAIGHT) / (cfg.OPP_KIN_KAPPA_CORNER - cfg.OPP_KIN_KAPPA_STRAIGHT), 0.0, 1.0))
+        return int(round(n_str + f * (cfg.OPP_KIN_STEPS_CORNER - n_str)))
+
+    def opp_slot_on(self, o):
+        """True if opponent array o (H, 2) holds an opponent, False if it is the parked placeholder (1000, 1000).
+        2026-12-05: in 'static' / 'kinematic' mode only the current position (row 0) decides, because
+        OPP_KIN_AFTER 'drop' parks the rows after OPP_KIN_STEPS at 1000 while the opponent is there (the old
+        whole-array test called every 'drop' opponent absent: no d-weight ramp, opp*_active always 0).
+        'predicted' mode: the original whole-array test, unchanged."""
+        o = np.asarray(o)
+        if self.config.OPP_COST_MODE in ('static', 'kinematic'):
+            return bool(np.abs(o[0]).max() < 900.0)
+        return bool(np.abs(o).max() < 900.0)
+
     def raw_opponent_arrays(self, now):
         """The three (H, 2) opponent arrays for OPP_COST_MODE 'static' (current position repeated) or
         'kinematic' (predict_opponent_kinematic); a slot without a recent detection is parked far away."""
         out = []
-        for det in self.raw_opp:
-            if det is None or not (0.0 <= now - det['t'] <= self.config.OPP_RAW_TIMEOUT):
+        w = np.ones((3, self.config.H), dtype=np.float32)   # 'track': per-step weights (parked / empty: 1)
+        for i, det in enumerate(self.raw_opp):
+            if not self.raw_opp_fresh(det, now):
                 out.append(jnp.full((self.config.H, 2), 1000.0, dtype=jnp.float32))
+            elif det.get('static'):                  # 2026-12-05 static hold: where it was last seen, whole horizon
+                out.append(jnp.asarray(np.repeat(det['static_xy'][None, :], self.config.H, axis=0), dtype=jnp.float32))
             elif self.config.OPP_COST_MODE == 'static':
                 out.append(jnp.asarray(np.repeat(det['xy'][None, :], self.config.H, axis=0), dtype=jnp.float32))
+            elif self.track_model and det.get('trk') is not None:   # 2026-12-05: along the track, fading out
+                out.append(jnp.asarray(self.predict_opponent_track(det, now), dtype=jnp.float32))
+                w[i] = self.fade
             else:
                 out.append(jnp.asarray(self.predict_opponent_kinematic(det, now), dtype=jnp.float32))
+        if self.track_model:
+            self.last_opp_w = jnp.asarray(w, dtype=jnp.float32)
         return out
 
     def opponent_callback_2(self,msg):
@@ -1863,8 +2133,9 @@ class MPPI(Node):
         now = self.get_clock().now().nanoseconds * 1e-9
         s_ego = self.raceline_s(ego_xy)
         if cfg.OPP_COST_MODE in ('static', 'kinematic'):   # 2026-12-04: detector positions + velocity estimate
-            opps = [(np.asarray(d['xy'])[None, :], float(np.hypot(*d['v']))) for d in self.raw_opp
-                    if d is not None and 0 <= now - d['t'] <= cfg.OPP_RAW_TIMEOUT]
+            opps = [(np.asarray(d['static_xy'] if d.get('static') else d['xy'])[None, :],
+                     0.0 if d.get('static') else float(np.hypot(*d['v'])))
+                    for d in self.raw_opp if self.raw_opp_fresh(d, now)]
         else:
             opps = [(np.asarray(xy), None) for xy, t in ((self.opponent_xy_0, self.opponent_path_time_0),
                                                          (self.opponent_xy_1, self.opponent_path_time_1),
@@ -1898,7 +2169,7 @@ class MPPI(Node):
         best_w, best_gap = full, float('nan')
         for opp in opponents:
             o = np.asarray(opp)
-            if np.abs(o).max() >= 900.0:          # parked placeholder = no opponent in this slot
+            if not self.opp_slot_on(o):           # parked placeholder = no opponent in this slot
                 continue
             ds = (self.raceline_s(o[0]) - s_ego + self.ref_len / 2) % self.ref_len - self.ref_len / 2
             if ds >= 0.0:                          # its center is ahead of our rear axle
@@ -1958,6 +2229,12 @@ class MPPI(Node):
 
     def odom_callback(self, odom_msg):
         t_callback = time.perf_counter()   # for /mppi/stats (publish_debug)
+        # GPU COPY: keep the planning rate near the CPU one (NODE_MIN_PERIOD_S, see NODE_DEFAULTS)
+        _min_period = float(self.night_node.get('NODE_MIN_PERIOD_S', 0.0))
+        if _min_period > 0.0:
+            if t_callback - getattr(self, '_last_plan_start', -1e9) < _min_period:
+                return
+            self._last_plan_start = t_callback
         # TODO: extract the state x0 = [p_x, p_y, yaw, v] from the ROS msg
 
         self.car_x = odom_msg.pose.pose.position.x
@@ -2070,7 +2347,7 @@ class MPPI(Node):
         self.last_kappa_ref = self.ref_kappa[_ik].astype(np.float32)
         kappa_ref = jnp.asarray(self.last_kappa_ref, dtype=jnp.float32)
         t_mppi = time.perf_counter()
-        self.U, sampled_paths, sampled_costs, sampled_controls, _ess = mppi_step(
+        self.U, sampled_paths, sampled_costs, sampled_controls, _ess = mppi_step_dev(   # GPU COPY
             subkey,
             self.U,
             vehicle_state,
@@ -2081,7 +2358,8 @@ class MPPI(Node):
             opponent_xy_2,
             self.wall_env,
             self.last_w_d,
-            kappa_ref
+            kappa_ref,
+            opp_w=self.last_opp_w
         )
         self.last_ess_used = _ess
         if self.publish_debug:
@@ -2121,7 +2399,8 @@ class MPPI(Node):
                 opponent_xy_2,
                 self.wall_env,
                 return_components=True,
-                w_d=self.last_w_d
+                w_d=self.last_w_d,
+                opp_w=self.last_opp_w
             )
 
             selected_breakdown = cost(
@@ -2134,7 +2413,8 @@ class MPPI(Node):
                 opponent_xy_2,
                 self.wall_env,
                 return_components=True,
-                w_d=self.last_w_d
+                w_d=self.last_w_d,
+                opp_w=self.last_opp_w
             )
 
             best_breakdown = {

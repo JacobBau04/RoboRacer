@@ -30,6 +30,7 @@ Same nodes as sim_lev_blocked_launch.py; what differs on the car:
   - scan_stamp_at_end defaults true to match the earlier SICK real-car setup;
     confirm with a car bag. beam_time_offset is an optional clock correction [s].
 """
+import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction, TimerAction
@@ -37,6 +38,15 @@ from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+
+# GPU COPY (~/f1tenth_gpu_ws): mppi_node runs with the GPU Python (CUDA JAX 0.7.2, numpy 2) instead of /usr/bin/python3.
+# JAX_PLATFORMS=cuda,cpu: planner on the GPU, small ops on the CPU; no GPU -> mppi_node refuses to start (no silent CPU fallback).
+# XLA_PYTHON_CLIENT_PREALLOCATE=false: take GPU memory as needed (the Orin shares its 8 GB with the CPU).
+GPU_PYTHON = os.environ.get('MPPI_GPU_PYTHON', os.path.expanduser('~/f1tenth_gpu_ws/venv/bin/python3'))
+GPU_ENV = {'JAX_PLATFORMS': 'cuda,cpu', 'XLA_PYTHON_CLIENT_PREALLOCATE': 'false'}
+if not os.access(GPU_PYTHON, os.X_OK):
+    raise RuntimeError(f'GPU copy: no GPU Python at {GPU_PYTHON} (set MPPI_GPU_PYTHON or recreate ~/f1tenth_gpu_ws/venv)')
+
 
 # RACE-READY B (2026-12-02): the recommended MPPI settings are the code defaults in mppi_node.py (see CHANGES.md).
 #   v_max (= raceline top speed = MPPI MAX_SPEED): 8 (default) -> race3_s36_m40_mu30_ax20_v8.csv, 5 ->
@@ -160,6 +170,8 @@ def _nodes(context, csv_path, map_yaml, max_speed):
         executable='mppi_node.py',
         name='mppi_node',
         output='screen',
+        prefix=GPU_PYTHON,            # GPU COPY
+        additional_env=GPU_ENV,       # GPU COPY
         parameters=[{
             'track': LaunchConfiguration('map'),
             'wall_map_yaml': map_yaml,

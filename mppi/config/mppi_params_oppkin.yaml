@@ -1,5 +1,5 @@
 # ===== OPPKIN CAR CONFIG (2026-12-05) = mppi_params.yaml + the kinematic opponent mode ==============================
-# Only the 6 lines marked 'OPPKIN' differ from mppi_params.yaml (the car config). Use on the car:
+# Only the 12 lines marked 'OPPKIN' differ from mppi_params.yaml (the car config). Use on the car:
 #   ros2 launch mppi race3_real_debug_launch.py v_max:=3 config:=$HOME/roboracer_ws/src/RoboRacer_B/mppi/config/mppi_params_oppkin.yaml
 # The 3 detector-related values come from the 2026-11-30 car logs (detector at 15 Hz, static-object jitter ~2 cm):
 #   OPP_KIN_FIT_WINDOW 0.8, OPP_KIN_YAWRATE_VMIN 0.7, OPP_RAW_TIMEOUT 0.5 (sim with these: 9/9 passes, 3.6 s contact).
@@ -184,8 +184,13 @@ mppi_config:
   OPP_COST_MODE: 'kinematic'  # OPPKIN 2026-12-05 (mppi_params.yaml: 'predicted'). own short prediction from the detector
   OPP_RAW_TIMEOUT: 0.5  # OPPKIN 2026-12-05 (mppi_params.yaml: 0.3). car: 1 in 100 detection gaps is 0.33 s (15 Hz detector)
   OPP_KIN_MODEL: 'cv'  # OPPKIN 2026-12-05 (mppi_params.yaml: 'cv'). straight line; 'ctrv' added contact with 'drop' in the sim
-  OPP_KIN_STEPS: 4            # kinematic: prediction steps of DT (4 x 0.1 s = 0.4 s)
+  OPP_KIN_STEPS: 8  # OPPKIN 2026-12-05 (was 4): STRAIGHT window, moving opponents predicted 0.8 s ahead (8 x 0.1 s). NOT sim-tested (0.6 s everywhere was worse vs 2.0 m/s cars with the old setup)
+  OPP_KIN_STEPS_CORNER: 4  # OPPKIN 2026-12-05: CORNER window 0.4 s (the sim-tested value). Offline, race3_final, 2 m/s opponent: straight-line error at 0.8 s is 0.13 m on straights but 0.47 m in corners
+  OPP_KIN_KAPPA_STRAIGHT: 0.1  # OPPKIN 2026-12-05: sharpest raceline |kappa| ahead of the opponent <= 0.1 1/m (radius >= 10 m): straight window
+  OPP_KIN_KAPPA_CORNER: 0.3  # OPPKIN 2026-12-05: >= 0.3 1/m (radius <= 3.3 m): corner window; blended between
   OPP_KIN_AFTER: 'drop'  # OPPKIN 2026-12-05 (mppi_params.yaml: 'hold'). 'hold' got stuck behind slow opponents
+  OPP_KIN_STATIC_HOLD: true  # OPPKIN 2026-12-05: stopped objects as in predicted mode (opponent_predictor static hold, values in the opponent_predictor section below): still within static_hold_radius for static_hold_time -> held where last seen for the whole horizon, never dropped. Car run 2026-12-05_15-53-29: plain 'drop' saw a parked car only ~2 m ahead at 3 m/s
+  OPP_KIN_STATIC_TIMEOUT: 3.5  # OPPKIN 2026-12-05: a held static object is kept this long after its last detection [s] (= predicted mode: predictor stale_timeout 1.5 + MPPI opponent_timeout 2.0)
   OPP_KIN_FIT_WINDOW: 0.8  # OPPKIN 2026-12-05 (mppi_params.yaml: 0.6). car 11-30 logs: static objects read as moving less often with 0.8 s
   OPP_KIN_FIT_MIN_POINTS: 4    # kinematic: fewer detections in the window = straight-line fit, no turn rate
   OPP_KIN_VMAX: 8.0           # kinematic: cap on the estimated opponent speed [m/s]
