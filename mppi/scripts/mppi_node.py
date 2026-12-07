@@ -50,7 +50,7 @@ class MPPIConfig:
     # ---------------------------------------------------
     # TODO: you may need to tune the following parameters
     LAMBDA: float = 0.05  # temperature
-    U_STD: tuple = (1.0, 0.5)  # std of the sampled inputs [a, delta]
+    U_STD: tuple = (1.0, 0.12)  # std of the sampled inputs [a, delta]
     WB: float = 0.33  # Wheelbase [m]
     MIN_STEER: float = -0.4189  # minimum steering angle [rad]
     MAX_STEER: float = 0.4189  # maximum steering angle [rad]
@@ -82,6 +82,20 @@ class MPPIConfig:
     WALL_BUBBLE = 0.15
     OPPONENT_BUBBLE = 0.3
 
+    #Search
+    SEARCH_STD = (1.0, 0.35)
+    FEW_SAMPLES = 50
+    TOP_TRAJECTORIES = 3
+
+    #Sampling Around Winners
+    TOTAL_ROLLOUTS: 500
+    ROLL_STD = (1.0,0.12)
+
+
+
+
+
+
 def dynamics(x, u, cfg):
     """
     Kinematic bicycle model f(x, u) of a single state (README Section II.a)
@@ -97,6 +111,30 @@ def dynamics(x, u, cfg):
     v_next = u[0]
     
     return jnp.array([x_next,y_next,theta_next,v_next])
+
+def opponent_gaussian(x, opponent_xy, cfg):
+    opponent_feasability_gaussian = 1 - jnp.exp(
+    -jnp.maximum(jnp.linalg.norm(x - opponent_xy, axis=-1) - cfg.OPPONENT_SAMPLING_RADIUS, 0.0)**2
+    / (2 * cfg.OPPONENT_SIGMA**2))
+    return opponent_feasability_gaussian
+
+def wall_gaussians(x, wall_env, ref,cfg):
+    left_distance = wall_env.sample_left_wall_distance(xy=x, ref=ref)
+    left_distance = jnp.where(jnp.isnan(left_distance), 0.0, left_distance)
+
+    right_distance = wall_env.sample_right_wall_distance(xy=x, ref=ref)
+    right_distance = jnp.where(jnp.isnan(right_distance), 0.0, right_distance)
+    
+    left_wall_gaussian = 1 - jnp.exp(-jnp.maximum(left_distance-cfg.WALL_SAMPLING_RADIUS,0.0) **2 / (2*cfg.WALL_SIGMA**2))
+    right_wall_gaussian = 1 - jnp.exp(-jnp.maximum(right_distance-cfg.WALL_SAMPLING_RADIUS,0.0) **2 / (2*cfg.WALL_SIGMA**2))
+    return left_wall_gaussian,right_wall_gaussian
+
+def drive_gaussian(x,opponent_xy,wall_env,ref,cfg):
+     left_wall_gaussian,right_wall_gaussian = wall_gaussians(x,wall_env,ref,cfg)
+     opponent_gaussian_1 = opponent_gaussian(x,opponent_xy,cfg)
+     drive_gaussian = left_wall_gaussian * right_wall_gaussian * opponent_gaussian_1
+     return drive_gaussian
+
 
 def step_euler(x, u, cfg):
     """
@@ -271,29 +309,6 @@ def cost(X, U, ref, cfg, opponent_xy, wall_env,
 
         return arclength
     
-    """OLD OBSTACLE AVOIDANCE CODE BASED ON SCAN CALLBACK
-    def obstacle__avoidance(X,wall_list):
-            
-            Penalty for avoiding obstacles. Do not use for race 3
-            
-        
-            if len(obstacle_list) == 0:
-                return jnp.zeros(cfg.H)
-        
-            XY_coords = X[1:,:2]
-            deltas = XY_coords[:, None, :] - obstacle_list[None, :, :]
-            distances = jnp.linalg.norm(deltas, axis=2)
-            min_distance_from_obs = jnp.min(distances, axis=1)
-            clearance = min_distance_from_obs - cfg.CAR_RADIUS        
-        
-            collision_cost = jnp.where(
-            clearance <= 0.0,
-            1000.0,
-            0.0)
-        
-            return collision_cost
-    """
-    
     def wall_avoidance(X,wall_env,cfg):
             """
             Penalty for avoiding walls
@@ -416,9 +431,8 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy, wall_env):
     #         (jax.random.normal(key, shape)), clipped to the input bounds.
     #         Bonus: sample from a truncated distribution instead of clipping
     
-    noise_samples= jax.random.normal(key,shape=(cfg.T,cfg.H,cfg.NU)) * jnp.array(cfg.U_STD)
+    noise_samples= jax.random.normal(key,shape=(cfg.FEW_SAMPLES,cfg.H,cfg.NU)) * jnp.array(cfg.SEARCH_STD)
 
-    """ Set samples"""
 
     U_min = jnp.array([cfg.MIN_ACCEL,-cfg.MAX_STEER])
     U_max = jnp.array([cfg.MAX_ACCEL,cfg.MAX_STEER])
@@ -428,12 +442,24 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy, wall_env):
 
     all_trajectories = rollout(x0, sampled_controls, cfg)
 
-    # TODO 3. Score: the cost of each step of each sample, c of shape (T, H)
-    #         (vectorize cost() with jax.vmap), then the cost-to-go
-    #         S[k, t] = c[k, t] + ... + c[k, H-1] (cumsum of the reversed steps)
+    # TODO 3. Score search trajectories
+    all_xy = all_trajectories[:,:,:2]
+    search_trajectory_scores = drive_gaussian(all_xy,opponent_xy,wall_env,ref,cfg)
+    indices = jnp.argsort(search_trajectory_scores)[::-1][:cfg.TOP_TRAJECTORIES]
+    winning_sampled_controls = sampled_controls[indices]
+    winning_scores = search_trajectory_scores[indices]
+    rollout_allocations = jnp.floor(winning_scores / jnp.sum(winning_scores) * cfg.TOTAL_ROLLOUTS).astype(jnp.int32)
+    rollout_allocations = rollout_allocations.at[0].add(cfg.TOTAL_ROLLOUTS - jnp.sum(rollout_allocations))
+
+    # build the new controls (replaces your for-loop)
+    centers = jnp.repeat(winning_sampled_controls, rollout_allocations, axis=0,
+                         total_repeat_length=cfg.TOTAL_ROLLOUTS)
+    new_noise = jax.random.normal(key, shape=(cfg.TOTAL_ROLLOUTS, cfg.H, cfg.NU)) * jnp.array(cfg.ROLL_STD)
+    all_new_controls = jnp.clip(centers + new_noise, U_min, U_max)
+    all_new_trajectories = rollout(x0,all_new_controls,cfg)
 
     cost_vectorized= jax.vmap(cost,in_axes=(0,0,None,None,None,None))
-    S_array = cost_vectorized(all_trajectories,sampled_controls,ref,cfg,opponent_xy,wall_env)
+    S_array = cost_vectorized(all_new_trajectories,all_new_controls,ref,cfg,opponent_xy,wall_env)
     cost_to_go = jnp.flip(jnp.cumsum(jnp.flip(S_array, axis=1), axis=1),axis=1)
     
     # TODO 4. Weight: for each step t, normalize S[:, t] to [0, 1] over the
@@ -737,6 +763,7 @@ class MPPI(Node):
         self.declare_parameter('wall_map_yaml', '')
         self.declare_parameter('waypoint_path', '')
 
+
         # TODO: create ROS subscribers and publishers
         #       use MPPI as a tracker (similar to pure pursuit)
 
@@ -747,6 +774,8 @@ class MPPI(Node):
 
         os.makedirs(self.snapshot_dir, exist_ok=True)
 
+
+        self.last_opponent_pos = []
         self.pose_sub_ = self.create_subscription(Odometry, '/ego_racecar/odom', self.odom_callback, 1)
         self.drive_pub_ = self.create_publisher(AckermannDriveStamped, '/drive', 1)
         self.path_pub_ = self.create_publisher(Path, '/mppi/selected_path', 10)
@@ -1155,29 +1184,3 @@ def main(args=None):
 if __name__ == '__main__':
     main()
 
-
-
-"""" 
-RACE 3
-
-- At each step test if it is better than the last implementation - Ablation study
-1. Validate basic obstacle avoidance with arclength progress - DONE
-2. Grab cedric's opponent locator code and opponent predictor code - DONE
-3. Implement Cedric's v1 opponent passing code with just bubble cost -TODO
-4. Need to adjust all of this code to be able to deal with multiple cars - TODO
---------------------------------------------------------------------------------------
-
-PROJECT EXTENSION
-5. Use gaussian sampling to generate many opponent trajectores (can use EKF or not but need some kind of sampling)
-   ---Kalman filter can be used to make better predicted trajectories, gaussian will probably work fine though.
-
-   OR
-
-   Create an observed opp raceline which we build after one lap for a better estimation of opp raceline. We then converge to it.
-
-6. Bias MPPI samples based on opponent trajectory using saved last opponent trajectory. Start with generating
-MPPI samples and then for every future car state. Look at previous calculate opponent trajectorie(s) and then bias
-our MPPI sampling to avoid. 
-
-7. RL Passing Decision (maybe)
-"""
