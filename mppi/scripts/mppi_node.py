@@ -37,6 +37,44 @@ class WallEnv(InferEnv):
         self.wall_origin = jnp.asarray(origin, dtype=jnp.float32)
         self.wall_resolution = float(resolution)
 
+    # how far [m] to look for a wall, and how many ray-march steps to take
+    WALL_RAY_MAX = 5.0
+    WALL_RAY_STEPS = 30
+
+    def _sdf(self, xy):
+        """Distance to the nearest wall at points of any shape (..., 2)."""
+        flat = xy.reshape(-1, 2)
+        return self.sample_wall_distance(flat).reshape(xy.shape[:-1])
+
+    def _ref_heading(self, xy, ref):
+        """Heading of the nearest reference point to each xy, shape (...)."""
+        d2 = jnp.sum((xy[..., None, :] - ref[:, :2]) ** 2, axis=-1)
+        return ref[jnp.argmin(d2, axis=-1), 2]
+
+    def _ray_wall_distance(self, xy, ref, side):
+        """
+        Distance from xy to the wall along the reference path's normal.
+        side = +1 for left, -1 for right. Sphere-traces the SDF: each step
+        moves by the distance to the nearest wall, so it never passes one.
+        """
+        yaw = self._ref_heading(xy, ref)
+        direction = side * jnp.stack((-jnp.sin(yaw), jnp.cos(yaw)), axis=-1)
+
+        def body(_, t):
+            step = self._sdf(xy + direction * t[..., None])
+            return jnp.minimum(t + step, self.WALL_RAY_MAX)
+
+        return jax.lax.fori_loop(0, self.WALL_RAY_STEPS, body,
+                                 jnp.zeros(xy.shape[:-1], dtype=jnp.float32))
+
+    def sample_left_wall_distance(self, xy, ref):
+        """Distance to the wall on the left of the reference path, shape (...)."""
+        return self._ray_wall_distance(xy, ref, 1.0)
+
+    def sample_right_wall_distance(self, xy, ref):
+        """Distance to the wall on the right of the reference path, shape (...)."""
+        return self._ray_wall_distance(xy, ref, -1.0)
+
 @dataclass(frozen=True)
 class MPPIConfig:
     # frozen so jax.jit can take it as a static argument: use tuples, not arrays
@@ -70,7 +108,7 @@ class MPPIConfig:
     WALL_AVOIDANCE_PENALTY = 600.0
     OPPONENT_AVOIDANCE_PENALTY = 450.0
 
-    # Control smoothness
+    # Control smoothnes
     ACCELLERATION_PENALTY = 0.1
     STEERING_ANGLE_PENALTY = 0.1
 
@@ -82,19 +120,37 @@ class MPPIConfig:
     WALL_BUBBLE = 0.15
     OPPONENT_BUBBLE = 0.3
 
-    #Search
+    #Search scoring (gaussians)
+    # Each Gaussian is score = 1 - exp(-max(d - RADIUS, 0)^2 / (2 * SIGMA^2)):
+    # 0 inside RADIUS, rising to ~1 by about RADIUS + 3*SIGMA. Keep SIGMA small
+    # so the score acts as a sharp "too close / fine" boundary. A large SIGMA
+    # keeps rewarding extra distance well past RADIUS, which in a 1.7 m
+    # corridor ranks centre-hugging and braking-behind-the-opponent plans above
+    # racing-line and passing plans (the car stopped behind obstacles).
+    # Odom is the rear axle and the car's nose is ~0.46 m ahead of it, so the
+    # wall radius covers the nose, not just a circle around the rear axle.
+    WALL_SAMPLING_RADIUS: float = 0.46
+    WALL_SIGMA: float = 0.05
+    OPPONENT_SAMPLING_RADIUS: float = 0.46  # e.g. CAR_RADIUS + OPPONENT_BUBBLE
+    OPPONENT_SIGMA: float = 0.1  # a bit softer than the walls: predictions are uncertain
+
     SEARCH_STD = (1.0, 0.35)
     FEW_SAMPLES = 50
     TOP_TRAJECTORIES = 3
+    # Search noise is drawn at SEARCH_KNOTS points across the horizon and linearly
+    # interpolated between them, so each search sample is a smooth manoeuvre
+    # (e.g. "drift left, then straighten") instead of jagged per-step noise.
+    # Must be >= 2. Fewer knots = smoother, broader manoeuvres.
+    SEARCH_KNOTS: int = 4
+    # How strongly the search score prefers low-cost candidates among the
+    # feasible ones: quality = exp(-normalized_cost / SCORE_TEMPERATURE), with
+    # normalized_cost in [0, 1]. Smaller = only the very best candidates score
+    # well; larger = score is driven mostly by the feasibility Gaussian.
+    SCORE_TEMPERATURE: float = 0.3
 
     #Sampling Around Winners
-    TOTAL_ROLLOUTS: 500
+    TOTAL_ROLLOUTS: int = 500
     ROLL_STD = (1.0,0.12)
-
-
-
-
-
 
 def dynamics(x, u, cfg):
     """
@@ -194,6 +250,7 @@ def simulate(x0, U, cfg):
     _, trajectories = jax.lax.scan(f, x0, U)  
     return jnp.vstack((x0, trajectories))
 
+simulate_jit = jax.jit(simulate, static_argnames="cfg")
 
 def rollout(x0, U, cfg):
     """
@@ -431,34 +488,105 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy, wall_env):
     #         (jax.random.normal(key, shape)), clipped to the input bounds.
     #         Bonus: sample from a truncated distribution instead of clipping
     
-    noise_samples= jax.random.normal(key,shape=(cfg.FEW_SAMPLES,cfg.H,cfg.NU)) * jnp.array(cfg.SEARCH_STD)
 
+    # Two independent keys so the search noise and the refinement noise are
+    # different random numbers (the same key would give identical draws).
+    key_search, key_refine = jax.random.split(key)
 
     U_min = jnp.array([cfg.MIN_ACCEL,-cfg.MAX_STEER])
     U_max = jnp.array([cfg.MAX_ACCEL,cfg.MAX_STEER])
 
-    sampled_controls = jnp.clip(U[None, :, :] + noise_samples,jnp.array(U_min),jnp.array(U_max))
-    # TODO 2. Simulate: roll out all T sequences from x0
+    # Per-step cost of one trajectory, vectorized over many trajectories.
+    # Used twice: to rank the search candidates and to weight the refined rollouts.
+    cost_vectorized = jax.vmap(cost, in_axes=(0, 0, None, None, None, None))
 
-    all_trajectories = rollout(x0, sampled_controls, cfg)
+    # ======================================================================
+    # STAGE 1 - SEARCH: a few broad, smooth candidates around the current plan
+    # ======================================================================
+    # Draw noise at SEARCH_KNOTS points spread over the horizon, then linearly
+    # interpolate to every one of the H steps. Each candidate becomes a smooth
+    # manoeuvre (shape (FEW_SAMPLES, H, NU)) rather than per-step white noise,
+    # which mostly cancels itself out and produces jagged steering.
+    knot_noise = jax.random.normal(
+        key_search, shape=(cfg.FEW_SAMPLES, cfg.SEARCH_KNOTS, cfg.NU)
+    ) * jnp.array(cfg.SEARCH_STD)
 
-    # TODO 3. Score search trajectories
-    all_xy = all_trajectories[:,:,:2]
-    search_trajectory_scores = drive_gaussian(all_xy,opponent_xy,wall_env,ref,cfg)
-    indices = jnp.argsort(search_trajectory_scores)[::-1][:cfg.TOP_TRAJECTORIES]
-    winning_sampled_controls = sampled_controls[indices]
+    # Position of each step along the knots, e.g. 0.0 ... 3.0 for 4 knots.
+    knot_position = jnp.linspace(0.0, cfg.SEARCH_KNOTS - 1, cfg.H)
+    # Index of the knot to the left of each step (capped so left+1 is valid),
+    # and how far the step sits between that knot and the next one (0..1).
+    left_knot = jnp.clip(jnp.floor(knot_position).astype(jnp.int32), 0, cfg.SEARCH_KNOTS - 2)
+    blend = (knot_position - left_knot)[None, :, None]
+    search_noise = knot_noise[:, left_knot] * (1.0 - blend) + knot_noise[:, left_knot + 1] * blend
+
+    search_controls = jnp.clip(U[None, :, :] + search_noise, U_min, U_max)
+
+    # Candidate 0 is the warm-started plan U itself, with no noise added.
+    # U is the good region found on the previous tick, so it competes in the
+    # search like any other candidate: if it still scores best, the refinement
+    # keeps sampling there; if it heads into a wall or the opponent, its score
+    # collapses and the rollouts move to whichever search candidate wins.
+    candidate_controls = jnp.concatenate((U[None, :, :], search_controls), axis=0)  # (FEW_SAMPLES+1, H, NU)
+    candidate_trajectories = rollout(x0, candidate_controls, cfg)                   # (FEW_SAMPLES+1, H+1, NX)
+
+    # ======================================================================
+    # STAGE 2 - SCORE: feasibility (Gaussians) x quality (cost)
+    # ======================================================================
+    # Feasibility: the Gaussian field is ~1 far from walls/opponent and ~0 when
+    # too close. drive_gaussian returns one value per point, shape
+    # (candidates, H); a trajectory is only as safe as its worst moment, so
+    # take the minimum over time. The start state x0 is skipped ([:, 1:]) so the
+    # H points line up with the H rows of opponent_xy.
+    candidate_xy = candidate_trajectories[:, 1:, :2]
+    point_feasibility = drive_gaussian(candidate_xy, opponent_xy, wall_env, ref, cfg)
+    feasibility = jnp.min(point_feasibility, axis=1)                                # (candidates,)
+
+    # Quality: feasibility alone says "not bad", not "good" - in open track
+    # almost every candidate scores ~1. Use the regular MPPI cost (tracking,
+    # heading, speed, smoothness, ...) to rank the feasible candidates.
+    # Normalize to [0, 1] so SCORE_TEMPERATURE does not depend on cost scale.
+    candidate_cost = jnp.sum(
+        cost_vectorized(candidate_trajectories, candidate_controls, ref, cfg, opponent_xy, wall_env),
+        axis=1,
+    )
+    cost_normalized = (candidate_cost - jnp.min(candidate_cost)) / (
+        jnp.max(candidate_cost) - jnp.min(candidate_cost) + 1e-6
+    )
+    quality = jnp.exp(-cost_normalized / cfg.SCORE_TEMPERATURE)
+
+    search_trajectory_scores = feasibility * quality                                # (candidates,)
+
+    # ======================================================================
+    # STAGE 3 - ALLOCATE: split the refinement budget among the top winners
+    # ======================================================================
+    # Keep the TOP_TRAJECTORIES best candidates (several winners keep both
+    # sides of an opponent alive). Each gets a share of TOTAL_ROLLOUTS
+    # proportional to its score; flooring leaves a remainder, which goes to the
+    # best winner so the shares always add up to exactly TOTAL_ROLLOUTS.
+    # The +1e-6 avoids 0/0 if every winner scores 0 (all go to the best one).
+    indices = jnp.argsort(-search_trajectory_scores)[:cfg.TOP_TRAJECTORIES]
+    winning_sampled_controls = candidate_controls[indices]
     winning_scores = search_trajectory_scores[indices]
-    rollout_allocations = jnp.floor(winning_scores / jnp.sum(winning_scores) * cfg.TOTAL_ROLLOUTS).astype(jnp.int32)
+    rollout_allocations = jnp.floor(
+        winning_scores / (jnp.sum(winning_scores) + 1e-6) * cfg.TOTAL_ROLLOUTS
+    ).astype(jnp.int32)
     rollout_allocations = rollout_allocations.at[0].add(cfg.TOTAL_ROLLOUTS - jnp.sum(rollout_allocations))
 
-    # build the new controls (replaces your for-loop)
+    # ======================================================================
+    # STAGE 4 - REFINE: regular MPPI around the winners
+    # ======================================================================
+    # Repeat each winner by its allocation, e.g. allocations [250, 150, 100]
+    # gives 250 copies of winner 0, then 150 of winner 1, then 100 of winner 2.
+    # total_repeat_length fixes the output size so jax.jit can compile it.
     centers = jnp.repeat(winning_sampled_controls, rollout_allocations, axis=0,
                          total_repeat_length=cfg.TOTAL_ROLLOUTS)
-    new_noise = jax.random.normal(key, shape=(cfg.TOTAL_ROLLOUTS, cfg.H, cfg.NU)) * jnp.array(cfg.ROLL_STD)
+    # Small, per-step noise (ROLL_STD) around each center: local refinement.
+    new_noise = jax.random.normal(key_refine, shape=(cfg.TOTAL_ROLLOUTS, cfg.H, cfg.NU)) * jnp.array(cfg.ROLL_STD)
     all_new_controls = jnp.clip(centers + new_noise, U_min, U_max)
     all_new_trajectories = rollout(x0,all_new_controls,cfg)
 
-    cost_vectorized= jax.vmap(cost,in_axes=(0,0,None,None,None,None))
+    # Per-step costs of the refined rollouts, then cost-to-go: the cost from
+    # step t to the end of the horizon (reverse cumulative sum).
     S_array = cost_vectorized(all_new_trajectories,all_new_controls,ref,cfg,opponent_xy,wall_env)
     cost_to_go = jnp.flip(jnp.cumsum(jnp.flip(S_array, axis=1), axis=1),axis=1)
     
@@ -473,284 +601,9 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy, wall_env):
     # TODO 5. Update: U_new[t] = sum over the samples k of w[k, t] * u_k[t]
     #         Bonus: also update the covariance
     # --------------------------------------------------------
-    update = jnp.sum(weights[:, :, None] * sampled_controls, axis=0)
+    update = jnp.sum(weights[:, :, None] * all_new_controls, axis=0)
 
-    return update, all_trajectories, cost_to_go[:, 0], sampled_controls
-
-def save_trajectory_snapshot(
-    paths, costs, selected, ref, opponent,
-    wall_sdf, wall_origin, wall_resolution, filename,
-    best_breakdown, selected_breakdown
-):
-    fig, ax = plt.subplots(figsize=(10, 9))
-
-    costs = np.asarray(costs)
-    paths = np.asarray(paths)
-
-    # ----------------------------------------
-    # 1. WALLS FROM THE ACTUAL MPPI DISTANCE FIELD
-    # ----------------------------------------
-
-    sdf = np.asarray(wall_sdf)
-    origin = np.asarray(wall_origin)
-    resolution = float(wall_resolution)
-
-    # Show a region around the ego car
-    cx, cy = selected[0, :2]
-    radius = 3.5
-
-    xmin, xmax = cx - radius, cx + radius
-    ymin, ymax = cy - radius, cy + radius
-
-    # Convert world coordinates to SDF grid indices
-    c0 = max(0, int((xmin - origin[0]) / resolution))
-    c1 = min(sdf.shape[1], int((xmax - origin[0]) / resolution) + 1)
-
-    r0 = max(0, int((ymin - origin[1]) / resolution))
-    r1 = min(sdf.shape[0], int((ymax - origin[1]) / resolution) + 1)
-
-    local_sdf = sdf[r0:r1, c0:c1]
-
-    if local_sdf.shape[0] > 1 and local_sdf.shape[1] > 1:
-
-        xs = origin[0] + (
-            np.arange(c0, c1) + 0.5
-        ) * resolution
-
-        ys = origin[1] + (
-            np.arange(r0, r1) + 0.5
-        ) * resolution
-
-        # Wall boundary, approximated from the distance field
-        if np.min(local_sdf) <= resolution <= np.max(local_sdf):
-            ax.contour(
-                xs,
-                ys,
-                local_sdf,
-                levels=[resolution],
-                colors="black",
-                linewidths=2.5,
-                zorder=3
-            )
-
-    # ----------------------------------------
-    # 2. COST-WEIGHTED TRAJECTORIES
-    # ----------------------------------------
-
-    low = np.percentile(costs, 5)
-    high = np.percentile(costs, 95)
-
-    normalized = np.clip(
-        (costs - low) / (high - low + 1e-6),
-        0.0,
-        1.0
-    )
-
-    cmap = plt.get_cmap("RdYlGn_r")
-
-    colors = cmap(normalized)
-
-    # All samples visible, but faint
-    colors[:, 3] = 0.10
-
-    widths = 0.2 + 0.8 * (1.0 - normalized)
-
-    lines = LineCollection(
-        paths[:, :, :2],
-        colors=colors,
-        linewidths=widths,
-        zorder=2
-    )
-
-    ax.add_collection(lines)
-
-    # Highlight the lowest-cost 5%
-    best_mask = costs <= low
-
-    best_colors = cmap(normalized[best_mask])
-    best_colors[:, 3] = 0.75
-
-    best_lines = LineCollection(
-        paths[best_mask, :, :2],
-        colors=best_colors,
-        linewidths=2.0,
-        zorder=4
-    )
-
-    ax.add_collection(best_lines)
-
-    # Colorbar showing actual cost values
-    from matplotlib.colors import Normalize
-    from matplotlib.cm import ScalarMappable
-
-    norm = Normalize(vmin=low, vmax=high)
-
-    sm = ScalarMappable(norm=norm, cmap=cmap)
-    sm.set_array([])
-
-    fig.colorbar(
-        sm,
-        ax=ax,
-        label="Total MPPI trajectory cost (5th–95th percentile)",
-        shrink=0.75
-    )
-
-    # ----------------------------------------
-    # 3. REFERENCE AND SELECTED TRAJECTORIES
-    # ----------------------------------------
-
-    ax.plot(
-        ref[:, 0],
-        ref[:, 1],
-        "k--",
-        linewidth=2,
-        label="Reference",
-        zorder=5
-    )
-
-    ax.plot(
-        selected[:, 0],
-        selected[:, 1],
-        color="blue",
-        linewidth=3,
-        label="Selected MPPI",
-        zorder=6
-    )
-
-    # ----------------------------------------
-    # 4. OPPONENT
-    # ----------------------------------------
-
-    if np.isfinite(opponent).all() and np.max(np.abs(opponent)) < 100:
-
-        ax.plot(
-            opponent[:, 0],
-            opponent[:, 1],
-            color="magenta",
-            linestyle="--",
-            linewidth=2.5,
-            label="Opponent prediction",
-            zorder=7
-        )
-
-        ax.scatter(
-            opponent[0, 0],
-            opponent[0, 1],
-            color="magenta",
-            s=150,
-            marker="X",
-            label="Opponent",
-            zorder=8
-        )
-
-        ax.add_patch(
-            plt.Circle(
-                opponent[0, :2],
-                0.4,
-                color="magenta",
-                alpha=0.15,
-                zorder=3
-            )
-        )
-
-    # ----------------------------------------
-    # 5. EGO POSITION
-    # ----------------------------------------
-
-    ax.scatter(
-        cx,
-        cy,
-        color="black",
-        s=120,
-        zorder=9,
-        label="Ego"
-    )
-
-    # ----------------------------------------
-    # 6. PLOT SETTINGS
-    # ----------------------------------------
-
-    ax.set_xlim(xmin, xmax)
-    ax.set_ylim(ymin, ymax)
-
-    ax.set_aspect("equal")
-    ax.set_xlabel("X (m)")
-    ax.set_ylabel("Y (m)")
-
-    ax.set_title(
-        f"MPPI Trajectory Costs\n"
-        f"Minimum: {np.min(costs):.2f} | "
-        f"Median: {np.median(costs):.2f} | "
-        f"Maximum: {np.max(costs):.2f}"
-    )
-
-    ax.legend(loc="upper left")
-    ax.grid(True, alpha=0.2)
-
-    cost_text = "COST BREAKDOWN\n"
-    cost_text += f"{'Component':<14} {'Best':>9} {'Selected':>10}\n"
-    cost_text += "-" * 37 + "\n"
-
-    for name in best_breakdown:
-        cost_text += (
-            f"{name:<14} "
-            f"{best_breakdown[name]:>9.2f} "
-            f"{selected_breakdown[name]:>10.2f}\n"
-        )
-
-    fig.text(
-    0.76, 0.55,
-    cost_text,
-    fontsize=10,
-    family="monospace",
-    verticalalignment="center",
-    bbox=dict(facecolor="white", edgecolor="black", alpha=0.95)
-)
-
-    fig.set_size_inches(16, 9)
-    fig.subplots_adjust(left=0.06, right=0.57)
-
-        # Numbered timesteps for selected MPPI trajectory
-    for i, (x, y) in enumerate(selected[1:, :2], start=1):
-        ax.annotate(
-            str(i),
-            (x, y),
-            xytext=(0, -14),
-            textcoords="offset points",
-            ha="center",
-            fontsize=7,
-            color="blue",
-            bbox=dict(
-                boxstyle="circle,pad=0.2",
-                facecolor="white",
-                edgecolor="blue",
-                alpha=0.9
-            ),
-            zorder=15
-        )
-
-    # Numbered timesteps for opponent prediction
-    if np.isfinite(opponent).all() and np.max(np.abs(opponent)) < 100:
-        for i, (x, y) in enumerate(opponent, start=1):
-            ax.annotate(
-                str(i),
-                (x, y),
-                xytext=(0, 14),
-                textcoords="offset points",
-                ha="center",
-                fontsize=7,
-                color="magenta",
-                bbox=dict(
-                    boxstyle="circle,pad=0.2",
-                    facecolor="white",
-                    edgecolor="magenta",
-                    alpha=0.9
-                ),
-                zorder=15
-            )
-
-    fig.savefig(filename, dpi=150)
-    plt.close(fig)
+    return update, all_new_trajectories, cost_to_go[:, 0], all_new_controls
 
 class MPPI(Node):
     """
@@ -766,16 +619,6 @@ class MPPI(Node):
 
         # TODO: create ROS subscribers and publishers
         #       use MPPI as a tracker (similar to pure pursuit)
-
-        self.last_snapshot_time = 0.0
-        self.snapshot_busy = False
-
-        self.snapshot_dir = os.path.join(os.path.expanduser("~/roboracer_ws/src/RoboRacer"),"mppi_debug")
-
-        os.makedirs(self.snapshot_dir, exist_ok=True)
-
-
-        self.last_opponent_pos = []
         self.pose_sub_ = self.create_subscription(Odometry, '/ego_racecar/odom', self.odom_callback, 1)
         self.drive_pub_ = self.create_publisher(AckermannDriveStamped, '/drive', 1)
         self.path_pub_ = self.create_publisher(Path, '/mppi/selected_path', 10)
@@ -985,8 +828,6 @@ class MPPI(Node):
         )
         # TODO: run MPPI, keep the new mean control sequence in self.U
 
-        print(f"OPPONENT FIRST POSITION: {np.asarray(opponent_xy[0])}")
-
         self.U, sampled_paths, sampled_costs, sampled_controls = mppi_step(
             subkey,
             self.U,
@@ -997,7 +838,7 @@ class MPPI(Node):
             self.wall_env
         )
 
-        selected_trajectory = simulate(
+        selected_trajectory = simulate_jit(
             vehicle_state,
             self.U,
             self.config
@@ -1005,108 +846,13 @@ class MPPI(Node):
 
         now = time.monotonic()
 
-        if self.take_snapshots and now - self.last_snapshot_time >= 1.0 and not self.snapshot_busy:
-
-            self.last_snapshot_time = now
-            self.snapshot_busy = True
-
-            paths = np.asarray(sampled_paths)
-            costs = np.asarray(sampled_costs)
-            selected = np.asarray(selected_trajectory)
-            reference = np.asarray(ref_path)
-            opponent = np.asarray(opponent_xy)
-
-            best_idx = int(np.argmin(costs))
-
-            best_breakdown = cost(
-                sampled_paths[best_idx],
-                sampled_controls[best_idx],
-                ref_path,
-                self.config,
-                opponent_xy,
-                self.wall_env,
-                return_components=True
-            )
-
-            selected_breakdown = cost(
-                selected_trajectory,
-                self.U,
-                ref_path,
-                self.config,
-                opponent_xy,
-                self.wall_env,
-                return_components=True
-            )
-
-            best_breakdown = {
-                k: float(v) for k, v in best_breakdown.items()
-            }
-
-            selected_breakdown = {
-                k: float(v) for k, v in selected_breakdown.items()
-            }
-
-            filename = os.path.join(
-                self.snapshot_dir,
-                f"snapshot_{int(time.time() * 1000)}.png"
-            )
-
-            def save_image():
-                try:
-                    save_trajectory_snapshot(
-                    paths,
-                    costs,
-                    selected,
-                    reference,
-                    opponent,
-                    self.wall_sdf_np,
-                    self.wall_origin_np,
-                    self.wall_resolution,
-                    filename,
-                    best_breakdown,
-                    selected_breakdown
-                )
-                    print(f"SNAPSHOT SAVED: {filename}")
-                except Exception as e:
-                    print(f"SNAPSHOT ERROR: {e}")
-                finally:
-                    self.snapshot_busy = False
-
-            threading.Thread(
-                target=save_image,
-                daemon=True
-            ).start()
-
+    
         wall_distances = np.asarray(self.wall_env.sample_wall_distance(selected_trajectory[1:, :2]))
-
-        print("\nTIMESTEP | DISTANCE TO WALL")
-
-        for i, distance in enumerate(wall_distances):
-            print(f"{i+1:3d} | {distance:.3f} m")
 
         msg = Float32MultiArray()
         msg.data = wall_distances.tolist()
 
         self.wall_distance_pub_.publish(msg)
-
-        ego_xy = np.asarray(selected_trajectory[1:, :2])
-        opp_xy = np.asarray(opponent_xy)
-
-        print("\nTIMESTEP | TIME | EGO X,Y | OPPONENT X,Y | DISTANCE")
-
-        for i in range(min(len(ego_xy), len(opp_xy))):
-
-            distance = np.linalg.norm(ego_xy[i] - opp_xy[i])
-
-            print(
-                f"{i+1:3d} | "
-                f"{(i+1)*self.config.DT:.2f}s | "
-                f"{ego_xy[i]} | "
-                f"{opp_xy[i]} | "
-                f"{distance:.3f} m"
-            )
-
-        
 
         path_msg = Path()
         path_msg.header.stamp = self.get_clock().now().to_msg()
@@ -1183,4 +929,3 @@ def main(args=None):
 
 if __name__ == '__main__':
     main()
-
