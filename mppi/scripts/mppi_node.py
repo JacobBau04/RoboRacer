@@ -87,20 +87,61 @@ class MPPIConfig:
 
     # ---------------------------------------------------
     # TODO: you may need to tune the following parameters
-    LAMBDA: float = 0.05  # temperature
+    LAMBDA: float = 0.05  # temperature (WEIGHTING 'minmax' only)
+    # Sample weighting (ported from RoboRacer_B_opp_modes race-ready defaults): see mppi_weights
+    WEIGHTING: str = 'ess'         # 'ess' or 'minmax' (the old LAMBDA behaviour)
+    WEIGHT_ESS: float = 50.0       # 'ess': target effective sample size (per refine group)
+    WEIGHT_PER_STEP: bool = False  # False: one weight per sample from its total cost (standard MPPI)
     U_STD: tuple = (1.0, 0.12)  # std of the sampled inputs [a, delta]
     WB: float = 0.33  # Wheelbase [m]
     MIN_STEER: float = -0.4189  # minimum steering angle [rad]
     MAX_STEER: float = 0.4189  # maximum steering angle [rad]
     MIN_ACCEL: float = -3.0  # minimum acceleration [m/ss]
     MAX_ACCEL: float = 3.0  # maximum acceleration [m/ss]
-    MIN_SPEED: float = 0.0  # minimum speed [m/s]
-    MAX_SPEED: float = 2.5  # maximum speed [m/s]
+    MIN_SPEED: float = -1.0  # minimum speed [m/s] (< 0: can back out after touching a wall)
+    MAX_SPEED: float = 3.0  # maximum speed [m/s]
+    REF_V_SCALE: float = 1.0  # reference speed = min(raceline speed x this, MAX_SPEED)
 
 
     
     # Tracking
-    TRACK_DEVIATION_PENALTY = 0.25
+    TRACK_DEVIATION_PENALTY = 0.25  # unused since the Frenet split below
+
+    # Frenet track cost (ported from RoboRacer_B_opp_modes, FRENET_PLAN steps 6 + 9).
+    # The track error, split into a sideways part d and an along-track part lag, measured from
+    # reference point t along its heading. With both weights equal it is exactly the old
+    # TRACK_DEVIATION_PENALTY * distance^2.
+    TRACK_D_PENALTY: float = 0.25
+    TRACK_LAG_PENALTY: float = 0.25
+    # Lower the d weight near an opponent so going around it is cheap. One weight per callback,
+    # from the bumper gap along the raceline (linear ramps):
+    #   opponent ahead:  full beyond D_FAR, down to W_D_NEAR at D_NEAR
+    #   alongside, or ahead of it by less than MERGE_START: W_D_NEAR
+    #   past it: back up to full between MERGE_START and MERGE_END
+    D_RAMP: bool = True
+    W_D_NEAR: float = 0.05
+    D_FAR: float = 3.0          # [m]
+    D_NEAR: float = 0.58        # [m] (1 car length)
+    MERGE_START: float = 0.58   # [m]
+    MERGE_END: float = 1.16     # [m] (2 car lengths)
+    # Car geometry (ego position = rear axle, opponent position = its center)
+    EGO_REAR_M: float = 0.12    # rear axle -> rear bumper
+    EGO_FRONT_M: float = 0.46   # rear axle -> front bumper
+    OPP_HALF_M: float = 0.29    # opponent center -> its bumpers
+
+    # Follow cap (ported from RoboRacer_B_opp_modes, FRENET_PLAN A-T3 fix): while an opponent is
+    # ahead and within the distance needed to slow to its speed + FOLLOW_MARGIN at FOLLOW_DECEL
+    # (+ FOLLOW_BUFFER_M), the reference speed is capped at that speed.
+    FOLLOW_CAP: bool = True
+    FOLLOW_MARGIN: float = 1.0      # [m/s]
+    FOLLOW_DECEL: float = 2.0       # [m/s^2]
+    FOLLOW_BUFFER_M: float = 1.0    # [m]
+
+    # Body points instead of one circle at the rear axle (ported from RoboRacer_B_opp_modes)
+    FRONT_WALL: float = 0.30    # [m] > 0: also check a point this far ahead of the rear axle against walls
+    OPP_BODY: bool = True       # opponent distance from 3 points on the ego body (rear axle, middle, front)
+    OPP_BODY_R: float = 0.45    # contact radius for those points: ego half-width 0.16 + opponent half-length 0.29
+                                # (threshold = OPP_BODY_R + OPPONENT_BUBBLE)
     HEADING_PENALTY = 0.5
     VELOCITY_PENALTY = 1
 
@@ -118,39 +159,32 @@ class MPPIConfig:
     # Clearance
     CAR_RADIUS = 0.16
     WALL_BUBBLE = 0.15
-    OPPONENT_BUBBLE = 0.3
+    OPPONENT_BUBBLE = 0.10  # with OPP_BODY: threshold OPP_BODY_R + this from 3 body points
 
-    #Search scoring (gaussians)
-    # Each Gaussian is score = 1 - exp(-max(d - RADIUS, 0)^2 / (2 * SIGMA^2)):
-    # 0 inside RADIUS, rising to ~1 by about RADIUS + 3*SIGMA. Keep SIGMA small
-    # so the score acts as a sharp "too close / fine" boundary. A large SIGMA
-    # keeps rewarding extra distance well past RADIUS, which in a 1.7 m
-    # corridor ranks centre-hugging and braking-behind-the-opponent plans above
-    # racing-line and passing plans (the car stopped behind obstacles).
-    # Odom is the rear axle and the car's nose is ~0.46 m ahead of it, so the
-    # wall radius covers the nose, not just a circle around the rear axle.
     WALL_SAMPLING_RADIUS: float = 0.46
     WALL_SIGMA: float = 0.05
     OPPONENT_SAMPLING_RADIUS: float = 0.46  # e.g. CAR_RADIUS + OPPONENT_BUBBLE
     OPPONENT_SIGMA: float = 0.1  # a bit softer than the walls: predictions are uncertain
 
+    KILL_THRESHOLD: float = 0.5
     SEARCH_STD = (1.0, 0.35)
-    FEW_SAMPLES = 50
+    FEW_SAMPLES = 20
     TOP_TRAJECTORIES = 3
-    # Search noise is drawn at SEARCH_KNOTS points across the horizon and linearly
-    # interpolated between them, so each search sample is a smooth manoeuvre
-    # (e.g. "drift left, then straighten") instead of jagged per-step noise.
-    # Must be >= 2. Fewer knots = smoother, broader manoeuvres.
+
+    #Lane Change Parameters
+    HALF_TIME: int = 0.5
+    LANE_WIDTH: float = 0.4
+
+    
     SEARCH_KNOTS: int = 4
-    # How strongly the search score prefers low-cost candidates among the
-    # feasible ones: quality = exp(-normalized_cost / SCORE_TEMPERATURE), with
-    # normalized_cost in [0, 1]. Smaller = only the very best candidates score
-    # well; larger = score is driven mostly by the feasibility Gaussian.
     SCORE_TEMPERATURE: float = 0.3
 
     #Sampling Around Winners
-    TOTAL_ROLLOUTS: int = 500
+    TOTAL_ROLLOUTS: int = 3000  # fewer (500) made the groups noisy and the car weave behind the opponent
     ROLL_STD = (1.0,0.12)
+
+    #Strategy Swap Threshold
+    STRATEGY_SWAP_THRESHOLD: float = 30.0  # cost units; the gap between the top 2 groups is ~1-200
 
 def dynamics(x, u, cfg):
     """
@@ -268,7 +302,7 @@ def rollout(x0, U, cfg):
 
 
 def cost(X, U, ref, cfg, opponent_xy, wall_env,
-         debug=False, return_components=False):
+         debug=False, return_components=False, w_d=None):
     """
     Cost of each step of one trajectory (README Section III.a): c[t] is the cost
     of applying u_t and reaching x_{t+1}
@@ -376,8 +410,13 @@ def cost(X, U, ref, cfg, opponent_xy, wall_env,
                 cfg.CAR_RADIUS + cfg.WALL_BUBBLE - wall_distances,
                 0.0
                     )
-            
-            return clearance_violation ** 2
+            out = clearance_violation ** 2
+            if cfg.FRONT_WALL > 0.0:   # also the front of the car (ported from RoboRacer_B_opp_modes)
+                fx = X[1:, 0] + cfg.FRONT_WALL * jnp.cos(X[1:, 2])
+                fy = X[1:, 1] + cfg.FRONT_WALL * jnp.sin(X[1:, 2])
+                fd = wall_env.sample_wall_distance(jnp.stack([fx, fy], axis=1))
+                out = out + jnp.maximum(cfg.CAR_RADIUS + cfg.WALL_BUBBLE - fd, 0.0) ** 2
+            return out
 
     def opponent_avoidance(X, opponent_xy, cfg):
         """
@@ -385,6 +424,11 @@ def cost(X, U, ref, cfg, opponent_xy, wall_env,
         """
 
         ego_xy = X[1:, :2]
+        if cfg.OPP_BODY:   # (ported from RoboRacer_B_opp_modes) the bumpers touch long before the rear axle gets close
+            head = jnp.stack([jnp.cos(X[1:, 2]), jnp.sin(X[1:, 2])], axis=1)
+            pts = [ego_xy + head * off for off in (0.0, 0.21, 0.42)]   # rear axle, middle, front
+            dmin = jnp.min(jnp.stack([jnp.linalg.norm(q - opponent_xy, axis=1) for q in pts]), axis=0)
+            return jnp.maximum(cfg.OPP_BODY_R + cfg.OPPONENT_BUBBLE - dmin, 0.0) ** 2
 
         distances = jnp.linalg.norm(
             ego_xy - opponent_xy,
@@ -426,7 +470,19 @@ def cost(X, U, ref, cfg, opponent_xy, wall_env,
         velocity_ref = ref[1:, 3]
         return (velocity_X - velocity_ref) **2
 
-    track_cost = track_deviation_penalty(X, ref) * cfg.TRACK_DEVIATION_PENALTY
+    def track_frenet_errors(X, ref):
+        """d (+ = left) and lag (+ = ahead) of each step, from reference point t along its heading"""
+        e = X[1:, :2] - ref[1:, :2]
+        c, s = jnp.cos(ref[1:, 2]), jnp.sin(ref[1:, 2])
+        lag = e[:, 0] * c + e[:, 1] * s
+        d = -e[:, 0] * s + e[:, 1] * c
+        return d, lag
+
+    # w_d: the d weight for this callback (lowered near an opponent), same for every sample
+    if w_d is None:
+        w_d = cfg.TRACK_D_PENALTY
+    track_d, track_lag = track_frenet_errors(X, ref)
+    track_cost = track_d ** 2 * w_d + track_lag ** 2 * cfg.TRACK_LAG_PENALTY
 
     heading_cost = heading_error(X, ref) * cfg.HEADING_PENALTY
 
@@ -469,8 +525,37 @@ def cost(X, U, ref, cfg, opponent_xy, wall_env,
     return cost_array
 
 
+def mppi_weights(cost_to_go, cfg):
+    """
+    MPPI sample weights from the cost-to-go, shape (K, H) -> (K, H), summing to 1 over the K samples
+    (ported from RoboRacer_B_opp_modes, HOUSTON NIGHT weighting).
+    WEIGHT_PER_STEP False: one weight per sample from its total cost (standard MPPI); True: per step.
+    'ess':    temperature chosen each call (bisection on log lambda) so the effective sample size
+              1 / sum(w^2) ~ WEIGHT_ESS, whatever the cost scale or a few very expensive samples
+    'minmax': (S - min) / (max - min), softmax with LAMBDA (the old behaviour)
+    """
+    H = cost_to_go.shape[1]
+    if not cfg.WEIGHT_PER_STEP:
+        cost_to_go = jnp.broadcast_to(cost_to_go[:, :1], cost_to_go.shape)
+    cmin = jnp.min(cost_to_go, axis=0)
+    if cfg.WEIGHTING == 'ess':
+        dz = cost_to_go - cmin
+        def ess_of(loglam):
+            w = jax.nn.softmax(-dz / jnp.exp(loglam)[None, :], axis=0)
+            return 1.0 / jnp.sum(w ** 2, axis=0)
+        def body(_, lh):
+            lo, hi = lh
+            mid = 0.5 * (lo + hi)
+            e = ess_of(mid)
+            return (jnp.where(e < cfg.WEIGHT_ESS, mid, lo), jnp.where(e < cfg.WEIGHT_ESS, hi, mid))
+        lo, hi = jax.lax.fori_loop(0, 24, body, (jnp.full(H, -8.0), jnp.full(H, 8.0)))
+        return jax.nn.softmax(-dz / jnp.exp(0.5 * (lo + hi))[None, :], axis=0)
+    normalized = (cost_to_go - cmin) / (jnp.max(cost_to_go, axis=0) - cmin + 1e-6)
+    return jax.nn.softmax(-normalized / cfg.LAMBDA, axis=0)
+
+
 @partial(jax.jit, static_argnames=("cfg", "wall_env"))
-def mppi_step(key, U, x0, ref, cfg, opponent_xy, wall_env):
+def mppi_step(key, U, x0, ref, cfg, opponent_xy, wall_env,last_winning_trajectory, w_d):
     """
     One MPPI update (README Section IV)
     :param key: JAX random key, a new one at every call
@@ -483,127 +568,136 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy, wall_env):
              and the weights of the samples at each step, shape (T, H)
     For the covariance update (bonus), you may change the inputs and outputs.
     """
-    # --------------------------------------------------------
-    # TODO 1. Sample: T control sequences around U with noise of std cfg.U_STD
-    #         (jax.random.normal(key, shape)), clipped to the input bounds.
-    #         Bonus: sample from a truncated distribution instead of clipping
-    
-
-    # Two independent keys so the search noise and the refinement noise are
-    # different random numbers (the same key would give identical draws).
+   
     key_search, key_refine = jax.random.split(key)
 
     U_min = jnp.array([cfg.MIN_ACCEL,-cfg.MAX_STEER])
     U_max = jnp.array([cfg.MAX_ACCEL,cfg.MAX_STEER])
 
-    # Per-step cost of one trajectory, vectorized over many trajectories.
-    # Used twice: to rank the search candidates and to weight the refined rollouts.
-    cost_vectorized = jax.vmap(cost, in_axes=(0, 0, None, None, None, None))
 
-    # ======================================================================
-    # STAGE 1 - SEARCH: a few broad, smooth candidates around the current plan
-    # ======================================================================
-    # Draw noise at SEARCH_KNOTS points spread over the horizon, then linearly
-    # interpolate to every one of the H steps. Each candidate becomes a smooth
-    # manoeuvre (shape (FEW_SAMPLES, H, NU)) rather than per-step white noise,
-    # which mostly cancels itself out and produces jagged steering.
+    # w_d (Frenet d weight for this callback) is the same for every sample
+    cost_vectorized = jax.vmap(partial(cost, w_d=w_d), in_axes=(0, 0, None, None, None, None))
+
+
+
+    #Create 50 matrices each 4 by 2. With accelleration and steering gaussian noise, multiplied by search_std.
     knot_noise = jax.random.normal(
         key_search, shape=(cfg.FEW_SAMPLES, cfg.SEARCH_KNOTS, cfg.NU)
     ) * jnp.array(cfg.SEARCH_STD)
 
-    # Position of each step along the knots, e.g. 0.0 ... 3.0 for 4 knots.
+    #Create a linspace array from 0 to search_knots-1
     knot_position = jnp.linspace(0.0, cfg.SEARCH_KNOTS - 1, cfg.H)
-    # Index of the knot to the left of each step (capped so left+1 is valid),
-    # and how far the step sits between that knot and the next one (0..1).
+
+    #Find the closest integer floor divided at each knot
     left_knot = jnp.clip(jnp.floor(knot_position).astype(jnp.int32), 0, cfg.SEARCH_KNOTS - 2)
+    #subtract left knot from knot position
     blend = (knot_position - left_knot)[None, :, None]
+    #Generate interpolated noise
     search_noise = knot_noise[:, left_knot] * (1.0 - blend) + knot_noise[:, left_knot + 1] * blend
 
+    #Add the noise to u to generate our controls
     search_controls = jnp.clip(U[None, :, :] + search_noise, U_min, U_max)
 
-    # Candidate 0 is the warm-started plan U itself, with no noise added.
-    # U is the good region found on the previous tick, so it competes in the
-    # search like any other candidate: if it still scores best, the refinement
-    # keeps sampling there; if it heads into a wall or the opponent, its score
-    # collapses and the rollouts move to whichever search candidate wins.
-    candidate_controls = jnp.concatenate((U[None, :, :], search_controls), axis=0)  # (FEW_SAMPLES+1, H, NU)
-    candidate_trajectories = rollout(x0, candidate_controls, cfg)                   # (FEW_SAMPLES+1, H+1, NX)
+    #Generate Right and Left Lane Trajectories
 
-    # ======================================================================
-    # STAGE 2 - SCORE: feasibility (Gaussians) x quality (cost)
-    # ======================================================================
-    # Feasibility: the Gaussian field is ~1 far from walls/opponent and ~0 when
-    # too close. drive_gaussian returns one value per point, shape
-    # (candidates, H); a trajectory is only as safe as its worst moment, so
-    # take the minimum over time. The start state x0 is skipped ([:, 1:]) so the
-    # H points line up with the H rows of opponent_xy.
+    #Current Speed
+    speed = jnp.maximum(x0[3],0.5)
+    #Time spent steering each way
+    half_time = cfg.HALF_TIME
+    #Timesteps spent steering each way
+    steps = int(half_time / cfg.DT)
+    #Targeted Lateral Displacement
+    lane_width = cfg.LANE_WIDTH
+    #Steer neccessary to move lane_width sideways
+    steer = cfg.WB * lane_width / (speed**2 * half_time**2)
+
+    #Create Arrays
+    pattern = jnp.zeros(cfg.H)
+    pattern = pattern.at[:steps].set(steer)
+    pattern = pattern.at[steps:2*steps].set(-steer)
+
+    #Left Lane Trajectory
+    left_lane = jnp.clip(U.at[:,1].add(pattern),U_min,U_max)[None]
+    #Right Lane Trajectory
+    right_lane = jnp.clip(U.at[:,1].add(-pattern),U_min,U_max)[None]
+    #Braking Trajectory
+    brake_trajectory = jnp.clip(U[None,:,:] + jnp.array([-2.0,0.0]),U_min,U_max)
+    #Create our candidate search controls
+    candidate_controls = jnp.concatenate((U[None, :, :], search_controls, left_lane,right_lane,brake_trajectory), axis=0) 
+    #Roll those out into trajectories 
+    candidate_trajectories = rollout(x0, candidate_controls, cfg)                   
+
+
+    #Cut trajectories to just x and y
     candidate_xy = candidate_trajectories[:, 1:, :2]
+    #Run the trajectories through our gaussian, this scores every trajectory based on how close they come to a wall and opponent
     point_feasibility = drive_gaussian(candidate_xy, opponent_xy, wall_env, ref, cfg)
-    feasibility = jnp.min(point_feasibility, axis=1)                                # (candidates,)
-
-    # Quality: feasibility alone says "not bad", not "good" - in open track
-    # almost every candidate scores ~1. Use the regular MPPI cost (tracking,
-    # heading, speed, smoothness, ...) to rank the feasible candidates.
-    # Normalize to [0, 1] so SCORE_TEMPERATURE does not depend on cost scale.
+    #Take the minimum of each trajectory to find how close it passes to a wall or opponent
+    feasability = jnp.min(point_feasibility, axis=1) 
+    #Pick top K Trajectories to search around
     candidate_cost = jnp.sum(
         cost_vectorized(candidate_trajectories, candidate_controls, ref, cfg, opponent_xy, wall_env),
         axis=1,
     )
-    cost_normalized = (candidate_cost - jnp.min(candidate_cost)) / (
-        jnp.max(candidate_cost) - jnp.min(candidate_cost) + 1e-6
-    )
-    quality = jnp.exp(-cost_normalized / cfg.SCORE_TEMPERATURE)
+    candidate_cost = jnp.where(feasability < cfg.KILL_THRESHOLD,1e9, candidate_cost)
+    #Find Indices
+    candidate_winner_indices = jnp.argsort(candidate_cost)[:cfg.TOP_TRAJECTORIES]
+    #Pick Top 3 Control Sequences
+    candidate_winner_controls= candidate_controls[candidate_winner_indices]
 
-    search_trajectory_scores = feasibility * quality                                # (candidates,)
+    #Allocation of Rollouts for the top 3
+    N = cfg.TOTAL_ROLLOUTS // cfg.TOP_TRAJECTORIES
 
-    # ======================================================================
-    # STAGE 3 - ALLOCATE: split the refinement budget among the top winners
-    # ======================================================================
-    # Keep the TOP_TRAJECTORIES best candidates (several winners keep both
-    # sides of an opponent alive). Each gets a share of TOTAL_ROLLOUTS
-    # proportional to its score; flooring leaves a remainder, which goes to the
-    # best winner so the shares always add up to exactly TOTAL_ROLLOUTS.
-    # The +1e-6 avoids 0/0 if every winner scores 0 (all go to the best one).
-    indices = jnp.argsort(-search_trajectory_scores)[:cfg.TOP_TRAJECTORIES]
-    winning_sampled_controls = candidate_controls[indices]
-    winning_scores = search_trajectory_scores[indices]
-    rollout_allocations = jnp.floor(
-        winning_scores / (jnp.sum(winning_scores) + 1e-6) * cfg.TOTAL_ROLLOUTS
-    ).astype(jnp.int32)
-    rollout_allocations = rollout_allocations.at[0].add(cfg.TOTAL_ROLLOUTS - jnp.sum(rollout_allocations))
+    #Generate Noise for Each of the Winners
+    candidate_winner_noise = jax.random.normal(key_refine, shape=(cfg.TOP_TRAJECTORIES, N, cfg.H, cfg.NU)) * jnp.array(cfg.ROLL_STD)
+    #Create random variations on the three winners
+    all_new_controls = jnp.clip(candidate_winner_controls[:,None] + candidate_winner_noise, U_min, U_max)
+    
+    #Create my trajectories for each of the three groups of controls    
+    all_new_trajectories = jax.vmap(lambda group: rollout(x0,group,cfg))(all_new_controls)
 
-    # ======================================================================
-    # STAGE 4 - REFINE: regular MPPI around the winners
-    # ======================================================================
-    # Repeat each winner by its allocation, e.g. allocations [250, 150, 100]
-    # gives 250 copies of winner 0, then 150 of winner 1, then 100 of winner 2.
-    # total_repeat_length fixes the output size so jax.jit can compile it.
-    centers = jnp.repeat(winning_sampled_controls, rollout_allocations, axis=0,
-                         total_repeat_length=cfg.TOTAL_ROLLOUTS)
-    # Small, per-step noise (ROLL_STD) around each center: local refinement.
-    new_noise = jax.random.normal(key_refine, shape=(cfg.TOTAL_ROLLOUTS, cfg.H, cfg.NU)) * jnp.array(cfg.ROLL_STD)
-    all_new_controls = jnp.clip(centers + new_noise, U_min, U_max)
-    all_new_trajectories = rollout(x0,all_new_controls,cfg)
 
     # Per-step costs of the refined rollouts, then cost-to-go: the cost from
     # step t to the end of the horizon (reverse cumulative sum).
-    S_array = cost_vectorized(all_new_trajectories,all_new_controls,ref,cfg,opponent_xy,wall_env)
-    cost_to_go = jnp.flip(jnp.cumsum(jnp.flip(S_array, axis=1), axis=1),axis=1)
+    S_array = jax.vmap(lambda trajs, ctrls: cost_vectorized(trajs, ctrls, ref, cfg, opponent_xy, wall_env))(all_new_trajectories, all_new_controls)
+    # (3, N, H): the outer vmap peels the groups, cost_vectorized peels the copies
+    cost_to_go = jnp.flip(jnp.cumsum(jnp.flip(S_array, axis=2), axis=2), axis=2)   # (3, N, H)
     
-    # TODO 4. Weight: for each step t, normalize S[:, t] to [0, 1] over the
-    #         samples, (S - min) / (max - min + 1e-6), then take its softmax
-    #         over the samples, w[:, t] = softmax(-S[:, t] / cfg.LAMBDA)
 
-    normalized = (cost_to_go-jnp.min(cost_to_go,axis=0))/ (jnp.max(cost_to_go,axis=0)-jnp.min(cost_to_go,axis=0)+1e-6)
-    weights = jax.nn.softmax(-normalized / cfg.LAMBDA, axis=0)
-    
+    # weights within each group (samples on axis 0 of each group's (N, H) cost-to-go)
+    weights = jax.vmap(lambda ctg: mppi_weights(ctg, cfg))(cost_to_go)   # (3, N, H)
 
     # TODO 5. Update: U_new[t] = sum over the samples k of w[k, t] * u_k[t]
     #         Bonus: also update the covariance
     # --------------------------------------------------------
-    update = jnp.sum(weights[:, :, None] * all_new_controls, axis=0)
+    group_updates = jnp.sum(weights[..., None] * all_new_controls, axis=1)   # (3, H, NU)
+    winner_final_trajectories = rollout(x0, group_updates, cfg) 
+    cost_of_winner_trajectories = jnp.sum(cost_vectorized(winner_final_trajectories, group_updates, ref, cfg, opponent_xy, wall_env),axis=1)
+    order = jnp.argsort(cost_of_winner_trajectories)
+    winner_idx = order[0]
+    runner_up_idx = order[1]
 
-    return update, all_new_trajectories, cost_to_go[:, 0], all_new_controls
+    winner_update = group_updates[winner_idx]
+    winner_trajectory = winner_final_trajectories[winner_idx]
+
+    runner_up_update = group_updates[runner_up_idx]
+    runner_up_trajectory  = winner_final_trajectories[runner_up_idx]
+
+
+    costs_sorted = cost_of_winner_trajectories[order]
+    cost_delta = costs_sorted[1] - costs_sorted[0]
+    # x,y only (yaw wraps, v has other units); the node shifts the last plan
+    # together with U, so step k of both lines up
+    prev_xy = last_winning_trajectory[:, :2]
+    winner_distance_from_last_winner = jnp.linalg.norm(winner_trajectory[:, :2] - prev_xy)
+    runner_up_distance_from_last_winner = jnp.linalg.norm(runner_up_trajectory[:, :2] - prev_xy)
+    # traced values: no Python if inside jit, select with jnp.where
+    swap = (cost_delta < cfg.STRATEGY_SWAP_THRESHOLD) & (
+        runner_up_distance_from_last_winner <= winner_distance_from_last_winner)
+    winner_update = jnp.where(swap, runner_up_update, winner_update)
+    winner_trajectory = jnp.where(swap, runner_up_trajectory, winner_trajectory)
+
+    return winner_update, winner_trajectory
 
 class MPPI(Node):
     """
@@ -690,6 +784,11 @@ class MPPI(Node):
             self.ref_y = self.waypoints[:, 1].copy()
             self.ref_yaw = self.waypoints[:, 2].copy()
             self.ref_v = self.waypoints[:, 3].copy()
+
+        # arc length along the raceline (closed), for bumper gaps to the opponent (d-weight ramp)
+        seg = np.hypot(np.diff(self.ref_x, append=self.ref_x[0]), np.diff(self.ref_y, append=self.ref_y[0]))
+        self.ref_s = np.concatenate(([0.0], np.cumsum(seg[:-1])))
+        self.ref_len = float(np.sum(seg))
        
 
         self.yaw = None
@@ -699,6 +798,8 @@ class MPPI(Node):
         self.take_snapshots = False
         self.config = MPPIConfig()
         self.U = jnp.zeros((self.config.H, self.config.NU))  # mean control sequence
+        self.last_winning_trajectory = jnp.zeros((self.config.H + 1, self.config.NX))
+        self.last_shift_time = time.monotonic()
         self.key = jax.random.PRNGKey(0)
         self.opponent_xy = jnp.full((self.config.H, 2),1000.0)
         self.opponent_path_time = None
@@ -711,7 +812,9 @@ class MPPI(Node):
             jnp.zeros((self.config.H + 1, self.config.NX)),
             self.config,
             self.opponent_xy,
-            self.wall_env
+            self.wall_env,
+            self.last_winning_trajectory,
+            jnp.asarray(self.config.TRACK_D_PENALTY, dtype=jnp.float32)
         )
 
         
@@ -752,6 +855,60 @@ class MPPI(Node):
         self.opponent_path_time = (
             self.get_clock().now().nanoseconds * 1e-9
         )  
+
+    def raceline_s(self, xy):
+        """Arc length of the raceline point nearest to xy."""
+        i = int(np.argmin((self.ref_x - xy[0]) ** 2 + (self.ref_y - xy[1]) ** 2))
+        return float(self.ref_s[i])
+
+    def follow_cap(self, ego_xy, v_ego):
+        """Follow cap (ported from RoboRacer_B_opp_modes, FRENET_PLAN A-T3 fix): while the opponent is
+        ahead (bumper gap >= 0) and within the distance needed to slow to its speed + FOLLOW_MARGIN at
+        FOLLOW_DECEL (+ FOLLOW_BUFFER_M), cap the reference speed at that speed. Following then costs
+        little, and passing at up to FOLLOW_MARGIN faster than the opponent is still free.
+        Returns MAX_SPEED when no opponent is close ahead."""
+        cfg = self.config
+        cap = float(cfg.MAX_SPEED)
+        if not cfg.FOLLOW_CAP or self.opponent_path_time is None:
+            return cap
+        now = self.get_clock().now().nanoseconds * 1e-9
+        if not 0.0 <= now - self.opponent_path_time <= self.opponent_timeout:
+            return cap
+        o = np.asarray(self.opponent_xy)
+        if np.abs(o).max() >= 900.0:              # parked placeholder = no opponent
+            return cap
+        ds = (self.raceline_s(o[0]) - self.raceline_s(ego_xy) + self.ref_len / 2) % self.ref_len - self.ref_len / 2
+        gap = ds - cfg.EGO_FRONT_M - cfg.OPP_HALF_M   # our front -> its rear
+        if gap < 0.0:                             # alongside or behind us: no cap
+            return cap
+        n = min(5, len(o) - 1)                    # its speed from the first predicted steps
+        v_opp = float(np.sum(np.linalg.norm(np.diff(o[:n + 1], axis=0), axis=1)) / (n * cfg.DT))
+        v_c = v_opp + cfg.FOLLOW_MARGIN
+        need = max(0.0, v_ego ** 2 - v_c ** 2) / (2.0 * cfg.FOLLOW_DECEL) + cfg.FOLLOW_BUFFER_M
+        if gap <= need:
+            cap = min(cap, v_c)
+        return cap
+
+    def d_weight(self, ego_xy, opponent_xy, opponent_active):
+        """Frenet d weight for this callback (ported from RoboRacer_B_opp_modes): full
+        TRACK_D_PENALTY far from the opponent, W_D_NEAR when close behind, alongside or just past
+        it, with linear ramps in between (bumper gap along the raceline)."""
+        cfg = self.config
+        full = float(cfg.TRACK_D_PENALTY)
+        if not cfg.D_RAMP or not opponent_active:
+            return full
+        o = np.asarray(opponent_xy)
+        if np.abs(o).max() >= 900.0:              # parked placeholder = no opponent
+            return full
+        # the opponent now: one step before the first predicted point is close enough at 0.1 s
+        ds = (self.raceline_s(o[0]) - self.raceline_s(ego_xy) + self.ref_len / 2) % self.ref_len - self.ref_len / 2
+        if ds >= 0.0:                              # its center is ahead of our rear axle
+            gap = ds - cfg.EGO_FRONT_M - cfg.OPP_HALF_M          # our front -> its rear
+            f = np.clip((gap - cfg.D_NEAR) / (cfg.D_FAR - cfg.D_NEAR), 0.0, 1.0)
+        else:                                      # it is behind our rear axle
+            gap = -ds - cfg.EGO_REAR_M - cfg.OPP_HALF_M          # its front -> our rear
+            f = np.clip((gap - cfg.MERGE_START) / (cfg.MERGE_END - cfg.MERGE_START), 0.0, 1.0)
+        return cfg.W_D_NEAR + (full - cfg.W_D_NEAR) * float(f)
 
     def publish_drive(self, speed, steering):
         msg = AckermannDriveStamped()
@@ -802,6 +959,10 @@ class MPPI(Node):
             (float(vehicle_state[2]) - ref_path[0, 2]) / (2 * np.pi)
         )
 
+        # follow cap: limit the reference speed while closing on an opponent close ahead
+        ref_path[:, 3] = np.minimum(
+            ref_path[:, 3], self.follow_cap(np.asarray(vehicle_state[:2]), float(vehicle_state[3])))
+
         ref_path = jnp.asarray(ref_path)
 
 
@@ -810,7 +971,16 @@ class MPPI(Node):
         #       step, so shift self.U one step forward (drop the first input
         #       and repeat the last one)
 
-        self.U = jnp.vstack((self.U[1:], self.U[-1]))
+        # shift only once a full DT has passed: odom can arrive much faster
+        # than DT, and shifting every message would skip ahead in the plan.
+        # The last winning trajectory shifts with U so the strategy-swap
+        # comparison in mppi_step lines up in time.
+        t_now = time.monotonic()
+        if t_now - self.last_shift_time >= self.config.DT:
+            self.U = jnp.vstack((self.U[1:], self.U[-1]))
+            self.last_winning_trajectory = jnp.vstack(
+                (self.last_winning_trajectory[1:], self.last_winning_trajectory[-1]))
+            self.last_shift_time = t_now
 
         # a new random key at every step, so MPPI draws new samples
         self.key, subkey = jax.random.split(self.key)
@@ -828,21 +998,27 @@ class MPPI(Node):
         )
         # TODO: run MPPI, keep the new mean control sequence in self.U
 
-        self.U, sampled_paths, sampled_costs, sampled_controls = mppi_step(
+        # Frenet d weight for this callback (float32 array: no recompile)
+        w_d = jnp.asarray(
+            self.d_weight(np.asarray(vehicle_state[:2]), opponent_xy, opponent_active),
+            dtype=jnp.float32)
+
+        self.U, winner_trajectory = mppi_step(
             subkey,
             self.U,
             vehicle_state,
             ref_path,
             self.config,
             opponent_xy,
-            self.wall_env
+            self.wall_env,
+            self.last_winning_trajectory,
+            w_d
         )
 
-        selected_trajectory = simulate_jit(
-            vehicle_state,
-            self.U,
-            self.config
-        )
+        self.last_winning_trajectory = winner_trajectory
+
+        # mppi_step already rolled out self.U from vehicle_state
+        selected_trajectory = winner_trajectory
 
         now = time.monotonic()
 
@@ -906,6 +1082,11 @@ class MPPI(Node):
         :param cv: speed profile
         :return: reference trajectory ref (H+1 x NX)
         """
+        # the reference moves along the raceline at the raceline's speed: cap it at MAX_SPEED, or
+        # (raceline up to 7.6 m/s vs MAX_SPEED 2.5) it runs 10+ m ahead of what the car can reach in
+        # the horizon, and the heading/lag/velocity costs pull toward the next corner
+        # REF_V_SCALE < 1 keeps the raceline's speed profile (slower corners) instead of a flat MAX_SPEED
+        cv = np.minimum(cv * self.config.REF_V_SCALE, self.config.MAX_SPEED)
         return calc_interpolated_ref_trajectory(
             x0[0], x0[1],
             cx, cy, cyaw, cv,
