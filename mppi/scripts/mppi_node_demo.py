@@ -1,13 +1,26 @@
 #!/usr/bin/env python3
 """
-DEMO COPY of mppi_node.py for a solo lap of Levine on the real car (generated; edit mppi_node.py
-for the controller itself). Same two-stage sampler, cost and control logic; differences:
+DEMO COPY of mppi_node.py for a solo lap of Levine 2nd floor on the real car (generated; edit mppi_node.py
+for the controller itself). Same two-stage sampler (search -> top-3 grouped plans -> refine -> strategy
+swap), same cost; differences:
   - raceline CSV format detected from the file contents (semicolon raceline or comma x,y,yaw,v)
-  - ROS parameters: odom_topic (default /ego_racecar/odom), use_opponent (default false),
-    wall_map_yaml / waypoint_path (default racetrack_levine_cleaned.yaml / racetrack_lev_real1.csv)
+  - ROS parameters (defaults are for the real car):
+      odom_topic     /pf/pose/odom
+      wall_map_yaml  the particle filter's levine_2nd.yaml (MUST be the map the particle filter localizes on)
+      waypoint_path  mppi_bringup/waypoints/levine_2nd_real.csv (= mpc/waypoints/levine_real_mincurv.csv, the line
+                     the MPC drove on the car, in the semicolon format the opponent detector/predictor also read)
+      pose_offset    0.27 m: the particle-filter pose is the LiDAR, this far ahead of the rear axle (sim: 0.0)
+      delay_comp     0.26 s: the state is moved forward through the commands still acting before planning (sim: 0.0)
+      min_start_speed 0.5 m/s: the motor stutters below ~0.5 m/s, so a launch is commanded at least this
+      use_opponent   false
   - conservative first-lap params: MAX_SPEED 2.0, MIN_SPEED 0.0, TOTAL_ROLLOUTS 1000, REF_V_SCALE 0.5
-Run on the car (example):
-  python3 mppi_node_demo.py --ros-args -p odom_topic:=/pf/pose/odom
+  - car fits: MAX_STEER 0.38 (wheels reach ~0.34 rad), WALL_SAMPLING_RADIUS 0.25 (the real hallway is ~1.5 m
+    wide; at 0.46 the feasibility kill rejected most rollouts that follow the raceline)
+Run on the car (particle filter on levine_2nd, car placed on the raceline):
+  python3 mppi_node_demo.py
+Run in the sim:
+  python3 mppi_node_demo.py --ros-args -p odom_topic:=/ego_racecar/odom -p pose_offset:=0.0 -p delay_comp:=0.0 \
+      -p wall_map_yaml:=<sim map yaml> -p waypoint_path:=<sim raceline>
 """
 from dataclasses import dataclass
 from functools import partial
@@ -33,6 +46,8 @@ from std_msgs.msg import Float32MultiArray
 from visualization_msgs.msg import Marker, MarkerArray
 from geometry_msgs.msg import Point
 import time
+import math
+from collections import deque
 import threading
 import matplotlib
 matplotlib.use("Agg")
@@ -104,8 +119,8 @@ class MPPIConfig:
     WEIGHT_PER_STEP: bool = False  # False: one weight per sample from its total cost (standard MPPI)
     U_STD: tuple = (1.0, 0.12)  # std of the sampled inputs [a, delta]
     WB: float = 0.33  # Wheelbase [m]
-    MIN_STEER: float = -0.4189  # minimum steering angle [rad]
-    MAX_STEER: float = 0.4189  # maximum steering angle [rad]
+    MIN_STEER: float = -0.38  # DEMO: real car: wheels reach ~0.34 rad (0.89 x command), servo clips left at 0.383
+    MAX_STEER: float = 0.38   # DEMO: (was 0.4189, the sim's limit)
     MIN_ACCEL: float = -3.0  # minimum acceleration [m/ss]
     MAX_ACCEL: float = 3.0  # maximum acceleration [m/ss]
     MIN_SPEED: float = 0.0  # DEMO: no reversing on the first car run
@@ -171,7 +186,12 @@ class MPPIConfig:
     WALL_BUBBLE = 0.15
     OPPONENT_BUBBLE = 0.15  # with OPP_BODY: threshold OPP_BODY_R + this from 3 body points
 
-    WALL_SAMPLING_RADIUS: float = 0.46
+    # DEMO: 0.25 (was 0.46). A search candidate is killed when it passes within ~this + 0.06 m of a wall
+    # (sideways along the raceline normal). The Levine 2nd-floor hallway is ~1.5 m wide and the raceline
+    # keeps ~0.5 m from the inner wall, so 0.46 killed most candidates that follow the raceline (sim
+    # levine_blocked: 1.7 m wide, 2%) and the winners were full-lock swerves. 0.25 kills at ~0.31 m,
+    # where the wall cost (CAR_RADIUS + WALL_BUBBLE) starts.
+    WALL_SAMPLING_RADIUS: float = 0.25
     WALL_SIGMA: float = 0.05
     OPPONENT_SAMPLING_RADIUS: float = 0.46  # e.g. CAR_RADIUS + OPPONENT_BUBBLE
     OPPONENT_SIGMA: float = 0.1  # a bit softer than the walls: predictions are uncertain
@@ -721,6 +741,32 @@ def demo_file(*parts):
     return os.path.join(here, '..', '..', 'mppi_bringup', *parts)
 
 
+def first_existing(*paths):
+    """DEMO: the first of these paths that exists (else the first one, so the error names it)."""
+    for p in paths:
+        if p and os.path.exists(p):
+            return p
+    return paths[0]
+
+
+def levine_2nd_map():
+    """DEMO: the particle filter's own levine_2nd map, so the wall field is in the frame the car localizes in."""
+    try:
+        installed = os.path.join(get_package_share_directory('particle_filter'), 'maps', 'levine_2nd.yaml')
+    except Exception:
+        installed = None
+    return first_existing(installed, os.path.expanduser(
+        '~/f1tenth_ws/src/RoboRacer_B_est/particle_filter/maps/levine_2nd.yaml'))
+
+
+def levine_2nd_raceline():
+    """DEMO: mppi_bringup/waypoints/levine_2nd_real.csv, the MPC's real-Levine raceline (levine_2nd frame) in the
+    semicolon format, so this node, the opponent detector and the predictor all read the same file."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    return first_existing(os.path.join(here, '..', '..', 'mppi_bringup', 'waypoints', 'levine_2nd_real.csv'),
+                          os.path.expanduser('~/project_ws/src/RoboRacer_project/mppi_bringup/waypoints/levine_2nd_real.csv'))
+
+
 def is_semicolon_raceline(path):
     """DEMO: True for the raceline format 's_m; x_m; y_m; psi_rad; kappa; vx_mps; ...' (';' separated)."""
     with open(path) as f:
@@ -741,8 +787,20 @@ class MPPI(Node):
         # launch/levine_launch.py sets track:=levine, launch/spielberg_launch.py track:=spielberg
         self.declare_parameter('wall_map_yaml', '')
         self.declare_parameter('waypoint_path', '')
-        self.declare_parameter('odom_topic', '/ego_racecar/odom')   # DEMO: the car's pose/odom topic
+        self.declare_parameter('odom_topic', '/pf/pose/odom')       # DEMO: the particle filter (sim: /ego_racecar/odom)
         self.declare_parameter('use_opponent', False)               # DEMO: solo lap, ignore opponent input
+        # DEMO: the particle-filter pose is the LiDAR, 0.27 m ahead of the rear axle (base_link -> laser);
+        # the bicycle model is for the rear axle. Treated as the rear axle, MPC cut inside every corner. Sim: 0.0
+        self.declare_parameter('pose_offset', 0.27)
+        # DEMO: command -> pose delay on the car is ~0.20 s (0.06 s of it localization), plus the solve.
+        # Without compensation MPC weaved at 0.6 Hz; 0.26 s fixed it (TUNING_LOG R2). Sim: 0.0
+        self.declare_parameter('delay_comp', 0.26)
+        # DEMO: below ~0.5 m/s the sensorless motor stutters; when the plan accelerates, ask for at least this
+        self.declare_parameter('min_start_speed', 0.5)
+        self.pose_offset = float(self.get_parameter('pose_offset').value)
+        self.delay_comp = float(self.get_parameter('delay_comp').value)
+        self.min_start_speed = float(self.get_parameter('min_start_speed').value)
+        self.cmd_hist = deque()   # (time.monotonic(), speed, steer) of each sent /drive, for delay_comp
 
 
         # TODO: create ROS subscribers and publishers
@@ -775,11 +833,13 @@ class MPPI(Node):
         csv_path = self.get_parameter('waypoint_path').value
 
         if not map_yaml:
-            map_yaml = demo_file('maps', 'racetrack_levine_cleaned.yaml')
+            map_yaml = levine_2nd_map()
 
         if not csv_path:
-            csv_path = demo_file('waypoints', 'old', 'lev_testing', 'racetrack_lev_real1.csv')
+            csv_path = levine_2nd_raceline()
         self.get_logger().info(f'DEMO map: {map_yaml}  raceline: {csv_path}')
+        self.get_logger().info(f'DEMO odom: {self.get_parameter("odom_topic").value}  pose_offset: {self.pose_offset:.2f} m  '
+                               f'delay_comp: {self.delay_comp:.2f} s  min_start_speed: {self.min_start_speed:.2f} m/s')
 
         self.wall_env = WallEnv(map_yaml)
 
@@ -829,9 +889,15 @@ class MPPI(Node):
         self.last_winning_trajectory = jnp.zeros((self.config.H + 1, self.config.NX))
         self.last_shift_time = time.monotonic()
         self.key = jax.random.PRNGKey(0)
-        self.opponent_xy = jnp.full((self.config.H, 2),1000.0)
+        # DEMO: explicit float32. jnp.full(..., 1000.0) alone is a "weakly typed" array, the detector's
+        # prediction is not, and jax.jit recompiles mppi_step (~5 s on the Jetson, car driving blind on its
+        # last command) the first time an opponent/obstacle appears.
+        self.opponent_xy = jnp.full((self.config.H, 2), 1000.0, dtype=jnp.float32)
         self.opponent_path_time = None
-        self.opponent_timeout = 2.0
+        # DEMO: parameter, 0.5 s (was a fixed 2.0). The predictor republishes at 20 Hz while it tracks
+        # something; holding a path for 2 s after it stops made every false detection a 2 s dodge.
+        self.declare_parameter('opponent_timeout', 0.5)
+        self.opponent_timeout = float(self.get_parameter('opponent_timeout').value)
 
         mppi_step(
             self.key,
@@ -878,7 +944,7 @@ class MPPI(Node):
 
             predicted = np.vstack((predicted, padding))
 
-        self.opponent_xy = jnp.asarray(predicted)
+        self.opponent_xy = jnp.asarray(predicted, dtype=jnp.float32)
 
         self.opponent_path_time = (
             self.get_clock().now().nanoseconds * 1e-9
@@ -958,8 +1024,14 @@ class MPPI(Node):
                                             odom_msg.pose.pose.orientation.w])
         self.yaw = np.arctan2(2 * (quaternion[3] * quaternion[2] + quaternion[0] * quaternion[1]),
                                     1 - 2 * (quaternion[1]**2 + quaternion[2]**2))
-                
-        vehicle_state = jnp.array([self.car_x, self.car_y, self.yaw, odom_msg.twist.twist.linear.x])
+        v_meas = float(odom_msg.twist.twist.linear.x)
+
+        # DEMO: pose point (LiDAR on the car) -> rear axle, then forward through the delay
+        self.car_x -= self.pose_offset * math.cos(self.yaw)
+        self.car_y -= self.pose_offset * math.sin(self.yaw)
+        px, py, pyaw = self.predict_delay(self.car_x, self.car_y, float(self.yaw), v_meas, time.monotonic())
+
+        vehicle_state = jnp.array([px, py, pyaw, v_meas])
 
         if not np.isfinite(np.asarray(vehicle_state)).all():
             self.publish_drive(0.0, 0.0)
@@ -1022,7 +1094,7 @@ class MPPI(Node):
         opponent_xy = (
             self.opponent_xy
             if opponent_active
-            else jnp.full((self.config.H, 2), 1000.0)
+            else jnp.full((self.config.H, 2), 1000.0, dtype=jnp.float32)
         )
         # TODO: run MPPI, keep the new mean control sequence in self.U
 
@@ -1078,26 +1150,48 @@ class MPPI(Node):
 
         self.path_pub_.publish(path_msg)
 
-        selected_cost = cost(
-                selected_trajectory,
-                self.U,
-                ref_path,
-                self.config,
-                opponent_xy,
-                self.wall_env,
-                debug=True)
-      
-    
+        # DEMO: the debug cost(...) call that was here is removed: its result was never used and,
+        # run eagerly, it took ~24 ms of the ~85 ms callback on the Jetson's CPU
 
-        steer_output = self.U[0,1]
-        
-        speed_output = jnp.clip(
-            vehicle_state[3] + self.U[0, 0] * self.config.DT,
+        u0 = np.asarray(self.U[0])
+        steer_output = float(u0[1])
+
+        speed_output = float(np.clip(
+            v_meas + float(u0[0]) * self.config.DT,
             self.config.MIN_SPEED,
             self.config.MAX_SPEED
-        )
+        ))
+        # DEMO: launch through the motor's low-speed stutter band
+        if u0[0] > 0.0 and speed_output < self.min_start_speed:
+            speed_output = min(self.min_start_speed, self.config.MAX_SPEED)
 
         self.publish_drive(speed_output, steer_output)
+        self.cmd_hist.append((time.monotonic(), speed_output, steer_output))
+
+    def predict_delay(self, x, y, yaw, v, now):
+        """DEMO (same as mpc_node.py): move the measured state forward by delay_comp seconds
+        (kinematic bicycle, speed held). The pose shows the car delay_comp ago as far as the new
+        command is concerned; in between the car is steered by the commands sent during the last
+        delay_comp seconds, so replaying those in order gives the state when the new command acts."""
+        tau = self.delay_comp
+        hist = self.cmd_hist
+        # keep the newest command sent at or before now - tau (active at the start), drop older
+        while len(hist) > 1 and hist[1][0] <= now - tau:
+            hist.popleft()
+        if tau <= 0 or not hist:
+            return x, y, yaw
+        n = max(1, int(round(tau / 0.01)))           # 10 ms Euler steps
+        dt = tau / n
+        i = 0
+        for k in range(n):
+            ts = now - tau + k * dt
+            while i + 1 < len(hist) and hist[i + 1][0] <= ts:
+                i += 1
+            steer = hist[i][2] if hist[i][0] <= ts else 0.0   # nothing sent yet: straight
+            x += v * math.cos(yaw) * dt
+            y += v * math.sin(yaw) * dt
+            yaw += v * math.tan(steer) / self.config.WB * dt
+        return x, y, yaw
 
     def calc_ref_trajectory(self, x0, cx, cy, cyaw, cv):
         """
