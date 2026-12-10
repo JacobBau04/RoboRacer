@@ -159,7 +159,7 @@ class MPPIConfig:
     # Clearance
     CAR_RADIUS = 0.16
     WALL_BUBBLE = 0.15
-    OPPONENT_BUBBLE = 0.10  # with OPP_BODY: threshold OPP_BODY_R + this from 3 body points
+    OPPONENT_BUBBLE = 0.15  # with OPP_BODY: threshold OPP_BODY_R + this from 3 body points
 
     WALL_SAMPLING_RADIUS: float = 0.46
     WALL_SIGMA: float = 0.05
@@ -184,7 +184,7 @@ class MPPIConfig:
     ROLL_STD = (1.0,0.12)
 
     #Strategy Swap Threshold
-    STRATEGY_SWAP_THRESHOLD: float = 30.0  # cost units; the gap between the top 2 groups is ~1-200
+    STRATEGY_SWAP_THRESHOLD: float = 10.0  # cost units (gap between the top 2 groups ~1-200); 30 cost speed, 3 brought back weaving
 
 def dynamics(x, u, cfg):
     """

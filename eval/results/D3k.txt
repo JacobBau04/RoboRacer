@@ -1,0 +1,40 @@
+D3kB_div_r71 dist 310 wall 0 opp 0 clean 1 behind 18% slow>10s 0 pass 10.7 hz 42 mincentre 0.60 
+D3kB_div_r72 dist 331 wall 0 opp 0 clean 1 behind 13% slow>10s 0 pass 4.0 hz 62 mincentre 0.65 
+D3kB_div_r73 dist 332 wall 0 opp 0 clean 1 behind 13% slow>10s 0 pass 4.2 hz 62 mincentre 0.65 
+D3kB_p_r71 dist 324 wall 3 opp 1 clean 0 behind 11% slow>10s 0 pass 5.6 hz 43 mincentre 0.56 
+D3kB_p_r72 dist 337 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.2 hz 70 mincentre 0.61 
+D3kB_p_r73 dist 332 wall 0 opp 0 clean 1 behind 12% slow>10s 0 pass 4.7 hz 63 mincentre 0.60 
+D3kB_two_r71 dist 237 wall 0 opp 0 clean 1 behind 51% slow>10s 0 pass 4.4 hz 59 mincentre 0.64 
+D3kB_two_r72 dist 266 wall 0 opp 0 clean 1 behind 39% slow>10s 0 pass 5.5 hz 66 mincentre 0.68 
+D3kB_two_r73 dist 306 wall 0 opp 0 clean 1 behind 21% slow>10s 0 pass 5.8 hz 59 mincentre 0.66 
+D3kR_div_r71 dist 329 wall 0 opp 0 clean 1 behind 10% slow>10s 0 pass 7.4 hz 53 mincentre 0.59 
+D3kR_div_r72 dist 340 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 3.7 hz 63 mincentre 0.56 
+D3kR_div_r73 dist 335 wall 0 opp 0 clean 1 behind 10% slow>10s 0 pass 5.3 hz 60 mincentre 0.66 
+D3kR_p_r71 dist 341 wall 0 opp 0 clean 1 behind 6% slow>10s 0 pass 3.1 hz 49 mincentre 0.52 
+D3kR_p_r72 dist 339 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 3.0 hz 69 mincentre 0.62 
+D3kR_p_r73 dist 340 wall 0 opp 0 clean 1 behind 7% slow>10s 0 pass 3.5 hz 61 mincentre 0.50 
+D3kR_two_r71 dist 303 wall 0 opp 0 clean 1 behind 20% slow>10s 0 pass 10.0 hz 49 mincentre 0.64 
+D3kR_two_r72 dist 264 wall 0 opp 0 clean 1 behind 40% slow>10s 0 pass 7.7 hz 68 mincentre 0.66 
+D3kR_two_r73 dist 335 wall 0 opp 0 clean 1 behind 10% slow>10s 0 pass 5.7 hz 58 mincentre 0.63 
+D3kW_div_r71 dist 335 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 6.2 hz 52 mincentre 0.54 
+D3kW_div_r72 dist 328 wall 2 opp 1 clean 0 behind 11% slow>10s 0 pass 5.8 hz 58 mincentre 0.56 
+D3kW_div_r73 dist 331 wall 1 opp 0 clean 0 behind 12% slow>10s 0 pass 5.2 hz 59 mincentre 0.61 
+D3kW_p_r71 dist 329 wall 0 opp 1 clean 0 behind 8% slow>10s 0 pass 4.1 hz 52 mincentre 0.49 
+D3kW_p_r72 dist 341 wall 0 opp 1 clean 0 behind 8% slow>10s 0 pass 3.5 hz 69 mincentre 0.39 
+D3kW_p_r73 dist 340 wall 0 opp 2 clean 0 behind 7% slow>10s 0 pass 3.1 hz 61 mincentre 0.36 
+D3kW_two_r71 dist 310 wall 1 opp 1 clean 0 behind 14% slow>10s 0 pass 9.6 hz 36 mincentre 0.54 FALSELAP
+D3kW_two_r72 dist 336 wall 0 opp 1 clean 0 behind 9% slow>10s 0 pass 6.3 hz 65 mincentre 0.46 
+D3kW_two_r73 dist 332 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 5.5 hz 57 mincentre 0.56 
+
+('ALL', 'div') n 9 dist 330+-8 wall 3 opp 1 clean 7 behind 11.4 stalls 0 pass 5.8 hz 57
+('ALL', 'p') n 9 dist 336+-6 wall 3 opp 5 clean 5 behind 8.6 stalls 0 pass 3.9 hz 60
+('ALL', 'two') n 9 dist 299+-33 wall 1 opp 2 clean 7 behind 23.8 stalls 0 pass 6.7 hz 57
+('D3kB', 'div') n 3 dist 324+-10 wall 0 opp 0 clean 3 behind 14.4 stalls 0 pass 6.3 hz 56
+('D3kB', 'p') n 3 dist 331+-6 wall 3 opp 1 clean 2 behind 10.5 stalls 0 pass 4.8 hz 59
+('D3kB', 'two') n 3 dist 270+-28 wall 0 opp 0 clean 3 behind 37.0 stalls 0 pass 5.2 hz 61
+('D3kR', 'div') n 3 dist 335+-4 wall 0 opp 0 clean 3 behind 9.5 stalls 0 pass 5.5 hz 59
+('D3kR', 'p') n 3 dist 340+-1 wall 0 opp 0 clean 3 behind 7.6 stalls 0 pass 3.2 hz 60
+('D3kR', 'two') n 3 dist 301+-29 wall 0 opp 0 clean 3 behind 23.0 stalls 0 pass 7.8 hz 58
+('D3kW', 'div') n 3 dist 331+-3 wall 3 opp 1 clean 1 behind 10.4 stalls 0 pass 5.7 hz 56
+('D3kW', 'p') n 3 dist 337+-6 wall 0 opp 4 clean 0 behind 7.7 stalls 0 pass 3.6 hz 61
+('D3kW', 'two') n 3 dist 326+-11 wall 1 opp 2 clean 1 behind 11.2 stalls 0 pass 7.2 hz 53

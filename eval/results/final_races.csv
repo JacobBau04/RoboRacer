@@ -1,0 +1,190 @@
+row,planner,opponent,seed,distance_m,wall_contacts,opponent_contacts,stalled,race
+Normal opponents (main),original,weave,21,337.3,0,1,0,h2h_F3kW_two_r21
+Normal opponents (main),plain,weave,21,336.6,0,2,0,h2h_F3kW_p_r21
+Normal opponents (main),original,weave,22,337.2,0,0,0,h2h_F3kW_two_r22
+Normal opponents (main),plain,weave,22,339.6,0,0,0,h2h_F3kW_p_r22
+Normal opponents (main),original,weave,23,316.9,0,0,0,h2h_F3kW_two_r23
+Normal opponents (main),plain,weave,23,341.2,0,0,0,h2h_F3kW_p_r23
+Normal opponents (main),original,weave,24,330.3,0,3,0,h2h_F3kW_two_r24
+Normal opponents (main),plain,weave,24,330.6,0,3,0,h2h_F3kW_p_r24
+Normal opponents (main),original,weave,25,315.3,0,1,0,h2h_F3kW_two_r25
+Normal opponents (main),plain,weave,25,341.2,0,0,0,h2h_F3kW_p_r25
+Normal opponents (main),original,random,21,316.7,0,0,0,h2h_F3kR_two_r21
+Normal opponents (main),plain,random,21,341.2,0,0,0,h2h_F3kR_p_r21
+Normal opponents (main),original,random,22,325.1,0,0,0,h2h_F3kR_two_r22
+Normal opponents (main),plain,random,22,339.5,0,0,0,h2h_F3kR_p_r22
+Normal opponents (main),original,random,23,330.8,0,0,0,h2h_F3kR_two_r23
+Normal opponents (main),plain,random,23,340.6,0,0,0,h2h_F3kR_p_r23
+Normal opponents (main),original,random,24,307.0,0,0,0,h2h_F3kR_two_r24
+Normal opponents (main),plain,random,24,341.4,0,0,0,h2h_F3kR_p_r24
+Normal opponents (main),original,random,25,305.7,0,1,0,h2h_F3kR_two_r25
+Normal opponents (main),plain,random,25,338.2,0,0,0,h2h_F3kR_p_r25
+Normal opponents (main),original,steady,21,335.6,0,1,0,h2h_F3kB_two_r21
+Normal opponents (main),plain,steady,21,336.0,1,0,0,h2h_F3kB_p_r21
+Normal opponents (main),original,steady,22,245.6,0,0,0,h2h_F3kB_two_r22
+Normal opponents (main),plain,steady,22,330.1,0,0,0,h2h_F3kB_p_r22
+Normal opponents (main),original,steady,23,311.8,0,0,0,h2h_F3kB_two_r23
+Normal opponents (main),plain,steady,23,337.3,0,0,0,h2h_F3kB_p_r23
+Normal opponents (main),original,steady,24,307.0,1,0,0,h2h_F3kB_two_r24
+Normal opponents (main),plain,steady,24,340.7,0,1,0,h2h_F3kB_p_r24
+Normal opponents (main),original,steady,25,244.0,1,0,0,h2h_F3kB_two_r25
+Normal opponents (main),plain,steady,25,337.7,0,1,0,h2h_F3kB_p_r25
+Normal opponents (second),original,weave,71,310.4,1,1,0,h2h_D3kW_two_r71
+Normal opponents (second),diverse,weave,71,335.2,0,0,0,h2h_D3kW_div_r71
+Normal opponents (second),plain,weave,71,328.7,0,1,0,h2h_D3kW_p_r71
+Normal opponents (second),original,weave,72,336.5,0,1,0,h2h_D3kW_two_r72
+Normal opponents (second),diverse,weave,72,327.6,2,1,0,h2h_D3kW_div_r72
+Normal opponents (second),plain,weave,72,341.5,0,1,0,h2h_D3kW_p_r72
+Normal opponents (second),original,weave,73,331.7,0,0,0,h2h_D3kW_two_r73
+Normal opponents (second),diverse,weave,73,330.5,1,0,0,h2h_D3kW_div_r73
+Normal opponents (second),plain,weave,73,339.9,0,2,0,h2h_D3kW_p_r73
+Normal opponents (second),original,random,71,303.1,0,0,0,h2h_D3kR_two_r71
+Normal opponents (second),diverse,random,71,329.1,0,0,0,h2h_D3kR_div_r71
+Normal opponents (second),plain,random,71,340.7,0,0,0,h2h_D3kR_p_r71
+Normal opponents (second),original,random,72,264.1,0,0,0,h2h_D3kR_two_r72
+Normal opponents (second),diverse,random,72,340.1,0,0,0,h2h_D3kR_div_r72
+Normal opponents (second),plain,random,72,339.2,0,0,0,h2h_D3kR_p_r72
+Normal opponents (second),original,random,73,334.9,0,0,0,h2h_D3kR_two_r73
+Normal opponents (second),diverse,random,73,335.2,0,0,0,h2h_D3kR_div_r73
+Normal opponents (second),plain,random,73,340.5,0,0,0,h2h_D3kR_p_r73
+Normal opponents (second),original,steady,71,237.1,0,0,0,h2h_D3kB_two_r71
+Normal opponents (second),diverse,steady,71,309.6,0,0,0,h2h_D3kB_div_r71
+Normal opponents (second),plain,steady,71,323.7,3,1,0,h2h_D3kB_p_r71
+Normal opponents (second),original,steady,72,266.3,0,0,0,h2h_D3kB_two_r72
+Normal opponents (second),diverse,steady,72,330.8,0,0,0,h2h_D3kB_div_r72
+Normal opponents (second),plain,steady,72,337.3,0,0,0,h2h_D3kB_p_r72
+Normal opponents (second),original,steady,73,305.6,0,0,0,h2h_D3kB_two_r73
+Normal opponents (second),diverse,steady,73,331.7,0,0,0,h2h_D3kB_div_r73
+Normal opponents (second),plain,steady,73,332.5,0,0,0,h2h_D3kB_p_r73
+Sudden braking,original,brake,61,15.8,0,0,1,h2h_EB_two_r61
+Sudden braking,diverse,brake,61,330.7,3,0,0,h2h_EB_div_r61
+Sudden braking,plain,brake,61,340.4,0,0,0,h2h_EB_p_r61
+Sudden braking,original,brake,62,300.4,0,0,0,h2h_EB_two_r62
+Sudden braking,diverse,brake,62,331.6,0,1,0,h2h_EB_div_r62
+Sudden braking,plain,brake,62,338.1,0,0,0,h2h_EB_p_r62
+Sudden braking,original,brake,63,317.5,0,0,0,h2h_EB_two_r63
+Sudden braking,diverse,brake,63,328.7,0,0,0,h2h_EB_div_r63
+Sudden braking,plain,brake,63,339.2,0,0,0,h2h_EB_p_r63
+Sudden braking,plain,brake,91,339.2,0,0,0,h2h_VK_p_r91
+Sudden braking,tuned,brake,91,339.0,0,0,0,h2h_VK_pt_r91
+Sudden braking,plain,brake,92,337.3,0,0,0,h2h_VK_p_r92
+Sudden braking,tuned,brake,92,335.6,0,0,0,h2h_VK_pt_r92
+Sudden braking,plain,brake,93,341.7,0,0,0,h2h_VK_p_r93
+Sudden braking,tuned,brake,93,336.8,0,0,0,h2h_VK_pt_r93
+Sudden braking,plain,brake,94,338.7,0,0,0,h2h_VK_p_r94
+Sudden braking,tuned,brake,94,335.2,0,0,0,h2h_VK_pt_r94
+Sudden braking,plain,brake,95,339.2,0,0,0,h2h_VK_p_r95
+Sudden braking,tuned,brake,95,334.7,0,0,0,h2h_VK_pt_r95
+Sudden braking,plain,brake,96,339.2,0,0,0,h2h_VK_p_r96
+Sudden braking,tuned,brake,96,336.6,0,0,0,h2h_VK_pt_r96
+Sudden cut-ins,original,cutin,61,329.0,0,0,0,h2h_EC_two_r61
+Sudden cut-ins,diverse,cutin,61,315.8,0,2,0,h2h_EC_div_r61
+Sudden cut-ins,plain,cutin,61,199.3,24,1,1,h2h_EC_p_r61
+Sudden cut-ins,original,cutin,62,320.1,0,0,0,h2h_EC_two_r62
+Sudden cut-ins,diverse,cutin,62,334.1,0,0,0,h2h_EC_div_r62
+Sudden cut-ins,plain,cutin,62,109.3,176,7,1,h2h_EC_p_r62
+Sudden cut-ins,original,cutin,63,334.4,0,0,0,h2h_EC_two_r63
+Sudden cut-ins,diverse,cutin,63,338.2,0,0,0,h2h_EC_div_r63
+Sudden cut-ins,plain,cutin,63,341.2,0,0,0,h2h_EC_p_r63
+Sudden cut-ins,plain,cutin,91,106.0,0,5,1,h2h_VC_p_r91
+Sudden cut-ins,tuned,cutin,91,338.0,0,0,0,h2h_VC_pt_r91
+Sudden cut-ins,plain,cutin,92,340.4,0,1,0,h2h_VC_p_r92
+Sudden cut-ins,tuned,cutin,92,338.3,0,2,0,h2h_VC_pt_r92
+Sudden cut-ins,plain,cutin,93,336.1,0,2,0,h2h_VC_p_r93
+Sudden cut-ins,tuned,cutin,93,339.8,0,1,0,h2h_VC_pt_r93
+Sudden cut-ins,plain,cutin,94,342.1,0,0,0,h2h_VC_p_r94
+Sudden cut-ins,tuned,cutin,94,338.6,0,0,0,h2h_VC_pt_r94
+Sudden cut-ins,plain,cutin,95,330.5,0,1,0,h2h_VC_p_r95
+Sudden cut-ins,tuned,cutin,95,336.8,0,0,0,h2h_VC_pt_r95
+Sudden cut-ins,plain,cutin,96,336.5,0,1,0,h2h_VC_p_r96
+Sudden cut-ins,tuned,cutin,96,338.1,0,0,0,h2h_VC_pt_r96
+Braking + cut-ins,original,chaos,61,326.0,0,2,0,h2h_EX_two_r61
+Braking + cut-ins,diverse,chaos,61,332.2,0,0,0,h2h_EX_div_r61
+Braking + cut-ins,plain,chaos,61,342.7,0,0,0,h2h_EX_p_r61
+Braking + cut-ins,original,chaos,62,296.9,1,2,1,h2h_EX_two_r62
+Braking + cut-ins,diverse,chaos,62,331.2,0,0,0,h2h_EX_div_r62
+Braking + cut-ins,plain,chaos,62,184.8,0,1,1,h2h_EX_p_r62
+Braking + cut-ins,original,chaos,63,329.6,0,0,0,h2h_EX_two_r63
+Braking + cut-ins,diverse,chaos,63,328.2,0,0,0,h2h_EX_div_r63
+Braking + cut-ins,plain,chaos,63,338.8,0,1,0,h2h_EX_p_r63
+Braking + cut-ins,plain,chaos,91,268.0,6,4,1,h2h_VX_p_r91
+Braking + cut-ins,tuned,chaos,91,324.1,1,4,0,h2h_VX_pt_r91
+Braking + cut-ins,plain,chaos,92,336.8,0,0,0,h2h_VX_p_r92
+Braking + cut-ins,tuned,chaos,92,323.6,0,3,0,h2h_VX_pt_r92
+Braking + cut-ins,plain,chaos,93,190.5,0,3,1,h2h_VX_p_r93
+Braking + cut-ins,tuned,chaos,93,336.4,0,0,0,h2h_VX_pt_r93
+Braking + cut-ins,plain,chaos,94,342.9,0,0,0,h2h_VX_p_r94
+Braking + cut-ins,tuned,chaos,94,339.7,0,0,0,h2h_VX_pt_r94
+Braking + cut-ins,plain,chaos,95,341.5,0,1,0,h2h_VX_p_r95
+Braking + cut-ins,tuned,chaos,95,337.8,0,0,0,h2h_VX_pt_r95
+Braking + cut-ins,plain,chaos,96,98.3,22,3,1,h2h_VX_p_r96
+Braking + cut-ins,tuned,chaos,96,265.8,6,3,1,h2h_VX_pt_r96
+Two opponents,original,two_weave,51,106.4,0,1,1,h2h_MW_two_r51
+Two opponents,diverse,two_weave,51,329.0,0,5,0,h2h_MW_div_r51
+Two opponents,plain,two_weave,51,106.7,0,2,1,h2h_MW_p_r51
+Two opponents,tuned,two_weave,51,316.8,0,8,0,h2h_MW_p3_r51
+Two opponents,original,two_weave,52,320.8,0,7,0,h2h_MW_two_r52
+Two opponents,diverse,two_weave,52,303.7,1,1,0,h2h_MW_div_r52
+Two opponents,plain,two_weave,52,106.5,0,3,1,h2h_MW_p_r52
+Two opponents,tuned,two_weave,52,302.2,2,10,0,h2h_MW_p3_r52
+Two opponents,original,two_weave,53,307.8,4,4,0,h2h_MW_two_r53
+Two opponents,diverse,two_weave,53,141.2,0,6,1,h2h_MW_div_r53
+Two opponents,plain,two_weave,53,14.7,86,6,1,h2h_MW_p_r53
+Two opponents,tuned,two_weave,53,106.1,1,3,1,h2h_MW_p3_r53
+Two opponents,original,two_weave,54,318.8,0,6,0,h2h_MW_two_r54
+Two opponents,plain,two_weave,54,313.4,0,8,0,h2h_MW_p_r54
+Two opponents,tuned,two_weave,54,297.8,0,10,0,h2h_MW_p3_r54
+Two opponents,original,two_weave,55,106.4,0,1,1,h2h_MW_two_r55
+Two opponents,plain,two_weave,55,315.3,0,4,0,h2h_MW_p_r55
+Two opponents,tuned,two_weave,55,329.9,0,3,0,h2h_MW_p3_r55
+Two opponents,original,two_weave,56,204.3,63,3,1,h2h_MW_two_r56
+Two opponents,plain,two_weave,56,312.0,2,4,0,h2h_MW_p_r56
+Two opponents,tuned,two_weave,56,317.7,1,10,0,h2h_MW_p3_r56
+Two opponents,original,two_block,51,320.1,0,4,0,h2h_ML_two_r51
+Two opponents,diverse,two_block,51,237.8,35,2,1,h2h_ML_div_r51
+Two opponents,plain,two_block,51,106.7,0,2,1,h2h_ML_p_r51
+Two opponents,tuned,two_block,51,299.9,0,3,0,h2h_ML_p3_r51
+Two opponents,original,two_block,52,314.3,0,6,0,h2h_ML_two_r52
+Two opponents,diverse,two_block,52,220.9,0,4,1,h2h_ML_div_r52
+Two opponents,plain,two_block,52,14.8,49,6,1,h2h_ML_p_r52
+Two opponents,tuned,two_block,52,325.2,0,4,0,h2h_ML_p3_r52
+Two opponents,original,two_block,53,205.8,27,8,1,h2h_ML_two_r53
+Two opponents,diverse,two_block,53,91.2,0,3,1,h2h_ML_div_r53
+Two opponents,plain,two_block,53,313.7,1,4,0,h2h_ML_p_r53
+Two opponents,tuned,two_block,53,326.3,0,4,0,h2h_ML_p3_r53
+Two opponents,original,two_block,54,317.7,0,2,0,h2h_ML_two_r54
+Two opponents,plain,two_block,54,299.1,2,4,0,h2h_ML_p_r54
+Two opponents,tuned,two_block,54,308.4,0,4,0,h2h_ML_p3_r54
+Two opponents,original,two_block,55,306.9,0,4,0,h2h_ML_two_r55
+Two opponents,plain,two_block,55,327.1,0,3,0,h2h_ML_p_r55
+Two opponents,tuned,two_block,55,325.7,0,2,0,h2h_ML_p3_r55
+Two opponents,original,two_block,56,273.8,0,4,0,h2h_ML_two_r56
+Two opponents,plain,two_block,56,207.2,11,8,1,h2h_ML_p_r56
+Two opponents,tuned,two_block,56,314.2,0,6,0,h2h_ML_p3_r56
+"Real detector, weaving/random",original,random_detector,41,185.5,0,12,0,h2h_XR_two_r41
+"Real detector, weaving/random",diverse,random_detector,41,318.3,0,3,0,h2h_XR_div_r41
+"Real detector, weaving/random",plain,random_detector,41,329.5,1,3,0,h2h_XR_p_r41
+"Real detector, weaving/random",original,random_detector,42,306.9,0,5,0,h2h_XR_two_r42
+"Real detector, weaving/random",diverse,random_detector,42,321.8,0,2,0,h2h_XR_div_r42
+"Real detector, weaving/random",plain,random_detector,42,306.3,0,1,0,h2h_XR_p_r42
+"Real detector, weaving/random",original,random_detector,43,220.0,1,3,1,h2h_XR_two_r43
+"Real detector, weaving/random",diverse,random_detector,43,188.8,0,9,0,h2h_XR_div_r43
+"Real detector, weaving/random",plain,random_detector,43,291.6,0,1,1,h2h_XR_p_r43
+"Real detector, weaving/random",original,weave_detector,41,301.3,2,0,0,h2h_XW_two_r41
+"Real detector, weaving/random",diverse,weave_detector,41,326.6,0,0,0,h2h_XW_div_r41
+"Real detector, weaving/random",plain,weave_detector,41,340.1,0,0,0,h2h_XW_p_r41
+"Real detector, weaving/random",original,weave_detector,42,298.8,2,4,0,h2h_XW_two_r42
+"Real detector, weaving/random",diverse,weave_detector,42,316.1,2,5,0,h2h_XW_div_r42
+"Real detector, weaving/random",plain,weave_detector,42,104.5,59,3,1,h2h_XW_p_r42
+"Real detector, weaving/random",original,weave_detector,43,265.5,1,0,0,h2h_XW_two_r43
+"Real detector, weaving/random",diverse,weave_detector,43,305.1,2,3,0,h2h_XW_div_r43
+"Real detector, weaving/random",plain,weave_detector,43,298.1,0,3,1,h2h_XW_p_r43
+Slow opponent (0.6 m/s),original,slow,41,206.7,0,0,0,h2h_XP_two_r41
+Slow opponent (0.6 m/s),diverse,slow,41,330.3,0,0,0,h2h_XP_div_r41
+Slow opponent (0.6 m/s),plain,slow,41,337.6,0,0,0,h2h_XP_p_r41
+Slow opponent (0.6 m/s),original,slow,42,168.2,0,0,1,h2h_XP_two_r42
+Slow opponent (0.6 m/s),diverse,slow,42,330.9,0,0,0,h2h_XP_div_r42
+Slow opponent (0.6 m/s),plain,slow,42,332.5,1,1,0,h2h_XP_p_r42
+Slow opponent (0.6 m/s),original,slow,43,106.5,0,0,1,h2h_XP_two_r43
+Slow opponent (0.6 m/s),diverse,slow,43,334.2,0,0,0,h2h_XP_div_r43
+Slow opponent (0.6 m/s),plain,slow,43,334.5,0,0,0,h2h_XP_p_r43

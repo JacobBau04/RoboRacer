@@ -1,0 +1,20 @@
+XR_div_r41 dist 318 wall 0 opp 3 clean 0 behind 18% slow>10s 0 pass 6.0 hz 54 mincentre 0.32 
+XR_div_r42 dist 322 wall 0 opp 2 clean 0 behind 13% slow>10s 0 pass 5.7 hz 56 mincentre 0.33 
+XR_div_r43 dist 189 wall 0 opp 9 clean 0 behind 72% slow>10s 0 pass 6.0 hz 54 mincentre 0.33 
+XR_p_r41 dist 329 wall 1 opp 3 clean 0 behind 11% slow>10s 0 pass 4.8 hz 61 mincentre 0.31 
+XR_p_r42 dist 306 wall 0 opp 1 clean 0 behind 23% slow>10s 0 pass 4.7 hz 54 mincentre 0.57 
+XR_p_r43 dist 292 wall 0 opp 1 clean 0 behind 13% slow>10s 1 pass 4.8 hz 61 mincentre 0.48 
+XR_pt_r41 dist 247 wall 0 opp 2 clean 0 behind 48% slow>10s 0 pass 4.1 hz 54 mincentre 0.56 
+XR_pt_r42 dist 334 wall 1 opp 0 clean 0 behind 7% slow>10s 0 pass 3.6 hz 54 mincentre 0.52 
+XR_two_r41 dist 185 wall 0 opp 12 clean 0 behind 73% slow>10s 0 pass 9.2 hz 51 mincentre 0.32 FALSELAP
+XR_two_r42 dist 307 wall 0 opp 5 clean 0 behind 21% slow>10s 0 pass 8.8 hz 54 mincentre 0.33 FALSELAP
+XR_two_r43 dist 220 wall 1 opp 3 clean 0 behind 14% slow>10s 1 pass 6.6 hz 58 mincentre 0.38 FALSELAP
+
+('ALL', 'div') n 3 dist 276+-62 wall 0 opp 14 clean 0 behind 34.7 stalls 0 pass 5.9 hz 55
+('ALL', 'p') n 3 dist 309+-16 wall 1 opp 5 clean 0 behind 15.7 stalls 1 pass 4.8 hz 59
+('ALL', 'pt') n 2 dist 290+-43 wall 1 opp 2 clean 0 behind 27.7 stalls 0 pass 3.9 hz 54
+('ALL', 'two') n 3 dist 237+-51 wall 1 opp 20 clean 0 behind 35.9 stalls 1 pass 8.2 hz 54
+('XR', 'div') n 3 dist 276+-62 wall 0 opp 14 clean 0 behind 34.7 stalls 0 pass 5.9 hz 55
+('XR', 'p') n 3 dist 309+-16 wall 1 opp 5 clean 0 behind 15.7 stalls 1 pass 4.8 hz 59
+('XR', 'pt') n 2 dist 290+-43 wall 1 opp 2 clean 0 behind 27.7 stalls 0 pass 3.9 hz 54
+('XR', 'two') n 3 dist 237+-51 wall 1 opp 20 clean 0 behind 35.9 stalls 1 pass 8.2 hz 54

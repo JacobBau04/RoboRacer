@@ -1,0 +1,20 @@
+XP_div_r41 dist 330 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 4.9 hz 61 mincentre 0.59 
+XP_div_r42 dist 331 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 5.0 hz 61 mincentre 0.59 
+XP_div_r43 dist 334 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 4.2 hz 60 mincentre 0.56 
+XP_p_r41 dist 338 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 3.9 hz 59 mincentre 0.60 
+XP_p_r42 dist 332 wall 1 opp 1 clean 0 behind 10% slow>10s 0 pass 4.1 hz 59 mincentre 0.46 
+XP_p_r43 dist 334 wall 0 opp 0 clean 1 behind 10% slow>10s 0 pass 4.2 hz 67 mincentre 0.59 
+XP_pt_r41 dist 336 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.4 hz 58 mincentre 0.60 
+no summary XP_pt_r42
+XP_two_r41 dist 207 wall 0 opp 0 clean 1 behind 53% slow>10s 0 pass 31.9 hz 61 mincentre 0.55 FALSELAP
+XP_two_r42 dist 168 wall 0 opp 0 clean 1 behind 18% slow>10s 1 pass 5.2 hz 53 mincentre 0.61 
+XP_two_r43 dist 107 wall 0 opp 0 clean 1 behind 39% slow>10s 1 pass 27.6 hz 64 mincentre 0.63 
+
+('ALL', 'div') n 3 dist 332+-2 wall 0 opp 0 clean 3 behind 11.0 stalls 0 pass 4.7 hz 60
+('ALL', 'p') n 3 dist 335+-2 wall 1 opp 1 clean 2 behind 9.5 stalls 0 pass 4.1 hz 62
+('ALL', 'pt') n 1 dist 336+-0 wall 0 opp 0 clean 1 behind 9.5 stalls 0 pass 4.4 hz 58
+('ALL', 'two') n 3 dist 160+-41 wall 0 opp 0 clean 3 behind 36.8 stalls 2 pass 21.6 hz 59
+('XP', 'div') n 3 dist 332+-2 wall 0 opp 0 clean 3 behind 11.0 stalls 0 pass 4.7 hz 60
+('XP', 'p') n 3 dist 335+-2 wall 1 opp 1 clean 2 behind 9.5 stalls 0 pass 4.1 hz 62
+('XP', 'pt') n 1 dist 336+-0 wall 0 opp 0 clean 1 behind 9.5 stalls 0 pass 4.4 hz 58
+('XP', 'two') n 3 dist 160+-41 wall 0 opp 0 clean 3 behind 36.8 stalls 2 pass 21.6 hz 59

@@ -1,0 +1,130 @@
+VB_div_r91 dist 335 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 3.9 hz 64 mincentre 0.65 
+VB_div_r92 dist 328 wall 0 opp 0 clean 1 behind 14% slow>10s 0 pass 5.3 hz 66 mincentre 0.63 
+VB_div_r93 dist 335 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 3.9 hz 66 mincentre 0.60 
+VB_div_r94 dist 317 wall 0 opp 0 clean 1 behind 19% slow>10s 0 pass 3.8 hz 67 mincentre 0.58 
+VB_div_r95 dist 328 wall 0 opp 0 clean 1 behind 14% slow>10s 0 pass 5.4 hz 68 mincentre 0.61 
+VB_div_r96 dist 332 wall 0 opp 2 clean 0 behind 12% slow>10s 0 pass 3.9 hz 66 mincentre 0.61 
+VB_p_r91 dist 341 wall 0 opp 1 clean 0 behind 8% slow>10s 0 pass 4.1 hz 77 mincentre 0.58 
+VB_p_r92 dist 342 wall 0 opp 0 clean 1 behind 7% slow>10s 0 pass 3.4 hz 74 mincentre 0.65 
+VB_p_r93 dist 292 wall 0 opp 0 clean 1 behind 12% slow>10s 1 pass 3.9 hz 74 mincentre 0.67 
+VB_p_r94 dist 330 wall 0 opp 0 clean 1 behind 13% slow>10s 0 pass 4.5 hz 75 mincentre 0.54 
+VB_p_r95 dist 337 wall 0 opp 0 clean 1 behind 10% slow>10s 0 pass 4.3 hz 77 mincentre 0.61 
+VB_p_r96 dist 292 wall 0 opp 0 clean 1 behind 12% slow>10s 1 pass 3.8 hz 75 mincentre 0.67 
+VB_pt_r91 dist 335 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 4.7 hz 78 mincentre 0.60 
+VB_pt_r92 dist 326 wall 0 opp 0 clean 1 behind 14% slow>10s 0 pass 4.6 hz 75 mincentre 0.65 
+VB_pt_r93 dist 333 wall 0 opp 0 clean 1 behind 12% slow>10s 0 pass 4.6 hz 72 mincentre 0.60 
+VB_pt_r94 dist 338 wall 0 opp 1 clean 0 behind 10% slow>10s 0 pass 4.0 hz 74 mincentre 0.59 
+VB_pt_r95 dist 334 wall 0 opp 0 clean 1 behind 12% slow>10s 0 pass 4.2 hz 76 mincentre 0.60 
+VB_pt_r96 dist 336 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 3.5 hz 77 mincentre 0.60 
+VC_div_r91 dist 296 wall 0 opp 1 clean 0 behind 13% slow>10s 1 pass 4.5 hz 68 mincentre 0.62 
+VC_div_r92 dist 337 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 5.9 hz 66 mincentre 0.50 
+VC_div_r93 dist 322 wall 1 opp 0 clean 0 behind 16% slow>10s 0 pass 10.2 hz 65 mincentre 0.67 
+VC_div_r94 dist 183 wall 25 opp 0 clean 0 behind 7% slow>10s 1 pass 4.4 hz 66 mincentre 0.67 FALSELAP
+VC_div_r95 dist 335 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 5.6 hz 66 mincentre 0.52 
+VC_div_r96 dist 310 wall 1 opp 1 clean 0 behind 11% slow>10s 0 pass 5.1 hz 67 mincentre 0.43 
+VC_p_r91 dist 106 wall 0 opp 5 clean 0 behind 13% slow>10s 1 pass 6.2 hz 74 mincentre 0.38 
+VC_p_r92 dist 340 wall 0 opp 1 clean 0 behind 8% slow>10s 0 pass 4.6 hz 77 mincentre 0.39 
+VC_p_r93 dist 336 wall 0 opp 2 clean 0 behind 8% slow>10s 0 pass 4.7 hz 73 mincentre 0.43 
+VC_p_r94 dist 342 wall 0 opp 0 clean 1 behind 7% slow>10s 0 pass 3.9 hz 73 mincentre 0.58 
+VC_p_r95 dist 331 wall 0 opp 1 clean 0 behind 8% slow>10s 0 pass 3.9 hz 73 mincentre 0.35 
+VC_p_r96 dist 336 wall 0 opp 1 clean 0 behind 7% slow>10s 0 pass 4.6 hz 76 mincentre 0.45 
+VC_pt_r91 dist 338 wall 0 opp 0 clean 1 behind 10% slow>10s 0 pass 4.6 hz 74 mincentre 0.62 
+VC_pt_r92 dist 338 wall 0 opp 2 clean 0 behind 8% slow>10s 0 pass 5.0 hz 77 mincentre 0.47 
+VC_pt_r93 dist 340 wall 0 opp 1 clean 0 behind 8% slow>10s 0 pass 4.0 hz 74 mincentre 0.49 
+VC_pt_r94 dist 339 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 4.7 hz 72 mincentre 0.59 
+VC_pt_r95 dist 337 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.5 hz 73 mincentre 0.55 
+VC_pt_r96 dist 338 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.5 hz 76 mincentre 0.64 
+VK_div_r91 dist 330 wall 1 opp 0 clean 0 behind 9% slow>10s 0 pass 8.4 hz 65 mincentre 0.62 
+VK_div_r92 dist 331 wall 0 opp 0 clean 1 behind 10% slow>10s 0 pass 4.6 hz 65 mincentre 0.57 
+VK_div_r93 dist 335 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 5.0 hz 65 mincentre 0.54 
+VK_div_r94 dist 262 wall 20 opp 0 clean 0 behind 9% slow>10s 1 pass 4.5 hz 67 mincentre 0.63 
+VK_div_r95 dist 329 wall 0 opp 0 clean 1 behind 12% slow>10s 0 pass 4.8 hz 64 mincentre 0.58 
+VK_div_r96 dist 334 wall 0 opp 0 clean 1 behind 10% slow>10s 0 pass 5.2 hz 64 mincentre 0.57 
+VK_p_r91 dist 339 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 4.6 hz 74 mincentre 0.57 
+VK_p_r92 dist 337 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.3 hz 73 mincentre 0.59 
+VK_p_r93 dist 342 wall 0 opp 0 clean 1 behind 6% slow>10s 0 pass 2.1 hz 72 mincentre 0.58 
+VK_p_r94 dist 339 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.5 hz 74 mincentre 0.61 
+VK_p_r95 dist 339 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 3.8 hz 76 mincentre 0.60 
+VK_p_r96 dist 339 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 4.2 hz 71 mincentre 0.57 
+VK_pt_r91 dist 339 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.3 hz 76 mincentre 0.57 
+VK_pt_r92 dist 336 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.7 hz 72 mincentre 0.61 
+VK_pt_r93 dist 337 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 4.1 hz 71 mincentre 0.59 
+VK_pt_r94 dist 335 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.0 hz 72 mincentre 0.55 
+VK_pt_r95 dist 335 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.8 hz 74 mincentre 0.57 
+VK_pt_r96 dist 337 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.6 hz 71 mincentre 0.58 
+VR_div_r91 dist 335 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 4.0 hz 67 mincentre 0.49 
+VR_div_r92 dist 333 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 4.9 hz 68 mincentre 0.60 
+VR_div_r93 dist 335 wall 0 opp 0 clean 1 behind 10% slow>10s 0 pass 5.3 hz 64 mincentre 0.54 
+VR_div_r94 dist 338 wall 0 opp 2 clean 0 behind 9% slow>10s 0 pass 4.3 hz 65 mincentre 0.56 
+VR_div_r95 dist 338 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 5.8 hz 66 mincentre 0.52 
+VR_div_r96 dist 333 wall 0 opp 0 clean 1 behind 10% slow>10s 0 pass 5.5 hz 68 mincentre 0.57 
+VR_p_r91 dist 342 wall 0 opp 0 clean 1 behind 7% slow>10s 0 pass 4.0 hz 75 mincentre 0.48 
+VR_p_r92 dist 335 wall 1 opp 1 clean 0 behind 10% slow>10s 0 pass 4.2 hz 77 mincentre 0.35 
+VR_p_r93 dist 338 wall 0 opp 1 clean 0 behind 9% slow>10s 0 pass 4.9 hz 73 mincentre 0.48 
+VR_p_r94 dist 341 wall 0 opp 2 clean 0 behind 8% slow>10s 0 pass 4.3 hz 73 mincentre 0.36 
+VR_p_r95 dist 343 wall 0 opp 0 clean 1 behind 7% slow>10s 0 pass 3.5 hz 73 mincentre 0.41 
+VR_p_r96 dist 26 wall 170 opp 5 clean 0 behind 9% slow>10s 1 pass nan hz 75 mincentre 0.61 
+VR_pt_r91 dist 339 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 3.8 hz 75 mincentre 0.54 
+VR_pt_r92 dist 335 wall 0 opp 0 clean 1 behind 10% slow>10s 0 pass 4.0 hz 76 mincentre 0.63 
+VR_pt_r93 dist 342 wall 0 opp 0 clean 1 behind 7% slow>10s 0 pass 3.1 hz 76 mincentre 0.57 
+VR_pt_r94 dist 336 wall 0 opp 0 clean 1 behind 10% slow>10s 0 pass 3.6 hz 73 mincentre 0.54 
+VR_pt_r95 dist 342 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 3.5 hz 73 mincentre 0.54 
+VR_pt_r96 dist 340 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 4.2 hz 75 mincentre 0.57 
+VW_div_r91 dist 338 wall 0 opp 1 clean 0 behind 9% slow>10s 0 pass 4.9 hz 66 mincentre 0.46 
+VW_div_r92 dist 335 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 6.2 hz 66 mincentre 0.58 
+VW_div_r93 dist 323 wall 0 opp 3 clean 0 behind 11% slow>10s 0 pass 6.2 hz 68 mincentre 0.41 
+VW_div_r94 dist 343 wall 0 opp 1 clean 0 behind 8% slow>10s 0 pass 4.0 hz 65 mincentre 0.55 
+VW_div_r95 dist 329 wall 0 opp 1 clean 0 behind 10% slow>10s 0 pass 5.7 hz 65 mincentre 0.36 
+VW_div_r96 dist 338 wall 0 opp 1 clean 0 behind 8% slow>10s 0 pass 3.5 hz 66 mincentre 0.40 
+VW_p_r91 dist 340 wall 0 opp 2 clean 0 behind 7% slow>10s 0 pass 4.0 hz 74 mincentre 0.44 
+VW_p_r92 dist 343 wall 0 opp 0 clean 1 behind 7% slow>10s 0 pass 4.2 hz 74 mincentre 0.67 
+VW_p_r93 dist 336 wall 0 opp 4 clean 0 behind 9% slow>10s 0 pass 4.5 hz 76 mincentre 0.37 
+VW_p_r94 dist 342 wall 0 opp 1 clean 0 behind 7% slow>10s 0 pass 4.0 hz 74 mincentre 0.48 
+VW_p_r95 dist 337 wall 0 opp 1 clean 0 behind 8% slow>10s 0 pass 3.9 hz 72 mincentre 0.42 
+VW_p_r96 dist 330 wall 0 opp 1 clean 0 behind 13% slow>10s 0 pass 9.9 hz 73 mincentre 0.52 
+VW_pt_r91 dist 342 wall 0 opp 1 clean 0 behind 7% slow>10s 0 pass 3.7 hz 74 mincentre 0.50 
+VW_pt_r92 dist 344 wall 0 opp 0 clean 1 behind 7% slow>10s 0 pass 3.8 hz 74 mincentre 0.57 
+VW_pt_r93 dist 341 wall 0 opp 2 clean 0 behind 8% slow>10s 0 pass 2.8 hz 75 mincentre 0.38 
+VW_pt_r94 dist 339 wall 0 opp 1 clean 0 behind 7% slow>10s 0 pass 3.0 hz 76 mincentre 0.40 
+VW_pt_r95 dist 341 wall 0 opp 0 clean 1 behind 7% slow>10s 0 pass 3.5 hz 72 mincentre 0.46 
+VW_pt_r96 dist 340 wall 0 opp 4 clean 0 behind 8% slow>10s 0 pass 3.4 hz 72 mincentre 0.32 
+VX_div_r91 dist 339 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.2 hz 66 mincentre 0.57 
+VX_div_r92 dist 336 wall 0 opp 1 clean 0 behind 9% slow>10s 0 pass 4.7 hz 67 mincentre 0.49 
+VX_div_r93 dist 334 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 5.6 hz 67 mincentre 0.63 
+VX_div_r94 dist 335 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 5.2 hz 63 mincentre 0.63 
+VX_div_r95 dist 330 wall 0 opp 4 clean 0 behind 9% slow>10s 0 pass 4.0 hz 64 mincentre 0.45 
+VX_div_r96 dist 323 wall 1 opp 1 clean 0 behind 12% slow>10s 0 pass 5.0 hz 66 mincentre 0.58 
+VX_p_r91 dist 268 wall 6 opp 4 clean 0 behind 13% slow>10s 1 pass 6.8 hz 72 mincentre 0.44 
+VX_p_r92 dist 337 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 5.0 hz 74 mincentre 0.62 
+VX_p_r93 dist 190 wall 0 opp 3 clean 0 behind 10% slow>10s 1 pass 4.6 hz 76 mincentre 0.43 
+VX_p_r94 dist 343 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 2.4 hz 72 mincentre 0.61 
+VX_p_r95 dist 342 wall 0 opp 1 clean 0 behind 8% slow>10s 0 pass 3.4 hz 72 mincentre 0.40 
+VX_p_r96 dist 98 wall 22 opp 3 clean 0 behind 9% slow>10s 1 pass 4.6 hz 56 mincentre 0.35 
+VX_pt_r91 dist 324 wall 1 opp 4 clean 0 behind 15% slow>10s 0 pass 5.0 hz 71 mincentre 0.36 
+VX_pt_r92 dist 324 wall 0 opp 3 clean 0 behind 12% slow>10s 0 pass 4.3 hz 73 mincentre 0.45 
+VX_pt_r93 dist 336 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.2 hz 75 mincentre 0.52 
+VX_pt_r94 dist 340 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.0 hz 74 mincentre 0.66 
+VX_pt_r95 dist 338 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.5 hz 71 mincentre 0.54 
+VX_pt_r96 dist 266 wall 6 opp 3 clean 0 behind 12% slow>10s 1 pass 3.8 hz 55 mincentre 0.65 
+
+('ALL', 'div') n 36 dist 325+-28 wall 49 opp 19 clean 20 behind 10.5 stalls 3 pass 5.1 hz 66
+('ALL', 'p') n 36 dist 308+-76 wall 199 opp 40 clean 17 behind 8.8 stalls 7 pass 4.4 hz 74
+('ALL', 'pt') n 36 dist 335+-12 wall 7 opp 22 clean 26 behind 9.3 stalls 1 pass 4.1 hz 74
+('VB', 'div') n 6 dist 329+-6 wall 0 opp 2 clean 5 behind 13.4 stalls 0 pass 4.4 hz 66
+('VB', 'p') n 6 dist 322+-22 wall 0 opp 1 clean 5 behind 10.5 stalls 2 pass 4.0 hz 76
+('VB', 'pt') n 6 dist 334+-4 wall 0 opp 1 clean 5 behind 11.6 stalls 0 pass 4.3 hz 75
+('VC', 'div') n 6 dist 297+-53 wall 27 opp 2 clean 2 behind 11.0 stalls 2 pass 5.9 hz 66
+('VC', 'p') n 6 dist 299+-86 wall 0 opp 10 clean 1 behind 8.7 stalls 1 pass 4.6 hz 74
+('VC', 'pt') n 6 dist 338+-1 wall 0 opp 3 clean 4 behind 8.6 stalls 0 pass 4.6 hz 74
+('VK', 'div') n 6 dist 320+-26 wall 21 opp 0 clean 4 behind 9.8 stalls 1 pass 5.4 hz 65
+('VK', 'p') n 6 dist 339+-1 wall 0 opp 0 clean 6 behind 8.1 stalls 0 pass 3.9 hz 73
+('VK', 'pt') n 6 dist 336+-1 wall 0 opp 0 clean 6 behind 8.7 stalls 0 pass 4.4 hz 73
+('VR', 'div') n 6 dist 335+-2 wall 0 opp 2 clean 5 behind 10.1 stalls 0 pass 5.0 hz 66
+('VR', 'p') n 6 dist 287+-117 wall 171 opp 9 clean 2 behind 8.2 stalls 1 pass 4.2 hz 74
+('VR', 'pt') n 6 dist 339+-2 wall 0 opp 0 clean 6 behind 8.5 stalls 0 pass 3.7 hz 74
+('VW', 'div') n 6 dist 334+-7 wall 0 opp 7 clean 1 behind 9.4 stalls 0 pass 5.1 hz 66
+('VW', 'p') n 6 dist 338+-4 wall 0 opp 9 clean 1 behind 8.5 stalls 0 pass 5.1 hz 74
+('VW', 'pt') n 6 dist 341+-1 wall 0 opp 8 clean 2 behind 7.4 stalls 0 pass 3.4 hz 74
+('VX', 'div') n 6 dist 333+-5 wall 1 opp 6 clean 3 behind 9.6 stalls 0 pass 4.8 hz 65
+('VX', 'p') n 6 dist 263+-92 wall 28 opp 11 clean 2 behind 9.1 stalls 3 pass 4.5 hz 70
+('VX', 'pt') n 6 dist 321+-26 wall 7 opp 10 clean 3 behind 10.7 stalls 1 pass 4.3 hz 70

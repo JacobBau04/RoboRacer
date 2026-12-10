@@ -1,0 +1,20 @@
+XW_div_r41 dist 327 wall 0 opp 0 clean 1 behind 15% slow>10s 0 pass 4.2 hz 57 mincentre 0.50 
+XW_div_r42 dist 316 wall 2 opp 5 clean 0 behind 13% slow>10s 0 pass 6.3 hz 56 mincentre 0.33 
+XW_div_r43 dist 305 wall 2 opp 3 clean 0 behind 22% slow>10s 0 pass 5.8 hz 57 mincentre 0.50 
+XW_p_r41 dist 340 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 3.8 hz 63 mincentre 0.56 
+XW_p_r42 dist 105 wall 59 opp 3 clean 0 behind 11% slow>10s 1 pass 4.0 hz 54 mincentre 0.31 
+XW_p_r43 dist 298 wall 0 opp 3 clean 0 behind 16% slow>10s 1 pass 5.9 hz 62 mincentre 0.36 
+XW_pt_r41 dist 260 wall 1 opp 8 clean 0 behind 39% slow>10s 0 pass 4.5 hz 51 mincentre 0.43 
+XW_pt_r42 dist 331 wall 1 opp 3 clean 0 behind 10% slow>10s 0 pass 4.5 hz 60 mincentre 0.35 
+XW_two_r41 dist 301 wall 2 opp 0 clean 0 behind 20% slow>10s 0 pass 11.2 hz 51 mincentre 0.59 
+XW_two_r42 dist 299 wall 2 opp 4 clean 0 behind 19% slow>10s 0 pass 4.0 hz 48 mincentre 0.31 
+XW_two_r43 dist 265 wall 1 opp 0 clean 0 behind 35% slow>10s 0 pass 6.4 hz 58 mincentre 0.60 
+
+('ALL', 'div') n 3 dist 316+-9 wall 4 opp 8 clean 1 behind 16.5 stalls 0 pass 5.5 hz 57
+('ALL', 'p') n 3 dist 248+-103 wall 59 opp 6 clean 1 behind 11.6 stalls 2 pass 4.6 hz 60
+('ALL', 'pt') n 2 dist 295+-36 wall 2 opp 11 clean 0 behind 24.7 stalls 0 pass 4.5 hz 55
+('ALL', 'two') n 3 dist 289+-16 wall 5 opp 4 clean 0 behind 24.7 stalls 0 pass 7.2 hz 52
+('XW', 'div') n 3 dist 316+-9 wall 4 opp 8 clean 1 behind 16.5 stalls 0 pass 5.5 hz 57
+('XW', 'p') n 3 dist 248+-103 wall 59 opp 6 clean 1 behind 11.6 stalls 2 pass 4.6 hz 60
+('XW', 'pt') n 2 dist 295+-36 wall 2 opp 11 clean 0 behind 24.7 stalls 0 pass 4.5 hz 55
+('XW', 'two') n 3 dist 289+-16 wall 5 opp 4 clean 0 behind 24.7 stalls 0 pass 7.2 hz 52

@@ -1,0 +1,40 @@
+EB_div_r61 dist 331 wall 3 opp 0 clean 0 behind 9% slow>10s 0 pass 3.6 hz 56 mincentre 0.59 
+EB_div_r62 dist 332 wall 0 opp 1 clean 0 behind 9% slow>10s 0 pass 5.3 hz 50 mincentre 0.59 
+EB_div_r63 dist 329 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 4.9 hz 67 mincentre 0.60 
+EB_p_r61 dist 340 wall 0 opp 0 clean 1 behind 7% slow>10s 0 pass 3.4 hz 59 mincentre 0.61 
+EB_p_r62 dist 338 wall 0 opp 0 clean 1 behind 9% slow>10s 0 pass 4.7 hz 70 mincentre 0.61 
+EB_p_r63 dist 339 wall 0 opp 0 clean 1 behind 7% slow>10s 0 pass 3.5 hz 45 mincentre 0.58 
+EB_two_r61 dist 16 wall 0 opp 0 clean 1 behind 18% slow>10s 1 pass nan hz 57 mincentre 0.58 FALSELAP
+EB_two_r62 dist 300 wall 0 opp 0 clean 1 behind 23% slow>10s 0 pass 5.7 hz 63 mincentre 0.61 
+EB_two_r63 dist 318 wall 0 opp 0 clean 1 behind 17% slow>10s 0 pass 9.5 hz 66 mincentre 0.61 
+EC_div_r61 dist 316 wall 0 opp 2 clean 0 behind 17% slow>10s 0 pass 15.7 hz 54 mincentre 0.55 
+EC_div_r62 dist 334 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 7.1 hz 59 mincentre 0.48 
+EC_div_r63 dist 338 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 5.0 hz 67 mincentre 0.66 
+EC_p_r61 dist 199 wall 24 opp 1 clean 0 behind 14% slow>10s 1 pass 4.8 hz 60 mincentre 0.45 
+EC_p_r62 dist 109 wall 176 opp 7 clean 0 behind 17% slow>10s 1 pass 9.3 hz 79 mincentre 0.47 
+EC_p_r63 dist 341 wall 0 opp 0 clean 1 behind 7% slow>10s 0 pass 4.0 hz 74 mincentre 0.67 
+EC_two_r61 dist 329 wall 0 opp 0 clean 1 behind 12% slow>10s 0 pass 5.7 hz 56 mincentre 0.49 
+EC_two_r62 dist 320 wall 0 opp 0 clean 1 behind 17% slow>10s 0 pass 8.6 hz 59 mincentre 0.64 
+EC_two_r63 dist 334 wall 0 opp 0 clean 1 behind 8% slow>10s 0 pass 5.8 hz 66 mincentre 0.54 
+EX_div_r61 dist 332 wall 0 opp 0 clean 1 behind 10% slow>10s 0 pass 5.8 hz 52 mincentre 0.48 
+EX_div_r62 dist 331 wall 0 opp 0 clean 1 behind 12% slow>10s 0 pass 5.2 hz 62 mincentre 0.54 
+EX_div_r63 dist 328 wall 0 opp 0 clean 1 behind 11% slow>10s 0 pass 4.8 hz 65 mincentre 0.63 
+EX_p_r61 dist 343 wall 0 opp 0 clean 1 behind 7% slow>10s 0 pass 3.5 hz 59 mincentre 0.58 
+EX_p_r62 dist 185 wall 0 opp 1 clean 0 behind 9% slow>10s 1 pass 3.6 hz 76 mincentre 0.62 
+EX_p_r63 dist 339 wall 0 opp 1 clean 0 behind 8% slow>10s 0 pass 3.1 hz 71 mincentre 0.43 
+EX_two_r61 dist 326 wall 0 opp 2 clean 0 behind 12% slow>10s 0 pass 5.9 hz 54 mincentre 0.38 
+EX_two_r62 dist 297 wall 1 opp 2 clean 0 behind 24% slow>10s 1 pass 9.7 hz 64 mincentre 0.48 
+EX_two_r63 dist 330 wall 0 opp 0 clean 1 behind 12% slow>10s 0 pass 7.0 hz 62 mincentre 0.68 
+
+('ALL', 'div') n 9 dist 330+-6 wall 3 opp 3 clean 6 behind 10.9 stalls 0 pass 6.4 hz 59
+('ALL', 'p') n 9 dist 282+-86 wall 200 opp 10 clean 5 behind 9.4 stalls 3 pass 4.5 hz 66
+('ALL', 'two') n 9 dist 286+-96 wall 1 opp 4 clean 7 behind 16.0 stalls 2 pass 7.2 hz 61
+('EB', 'div') n 3 dist 330+-1 wall 3 opp 1 clean 1 behind 9.9 stalls 0 pass 4.6 hz 58
+('EB', 'p') n 3 dist 339+-1 wall 0 opp 0 clean 3 behind 7.6 stalls 0 pass 3.9 hz 58
+('EB', 'two') n 3 dist 211+-138 wall 0 opp 0 clean 3 behind 19.4 stalls 1 pass 7.6 hz 62
+('EC', 'div') n 3 dist 329+-10 wall 0 opp 2 clean 2 behind 11.8 stalls 0 pass 9.2 hz 60
+('EC', 'p') n 3 dist 217+-95 wall 200 opp 8 clean 1 behind 12.8 stalls 2 pass 6.1 hz 71
+('EC', 'two') n 3 dist 328+-6 wall 0 opp 0 clean 3 behind 12.5 stalls 0 pass 6.7 hz 60
+('EX', 'div') n 3 dist 331+-2 wall 0 opp 0 clean 3 behind 11.0 stalls 0 pass 5.3 hz 60
+('EX', 'p') n 3 dist 289+-74 wall 0 opp 2 clean 1 behind 7.8 stalls 1 pass 3.4 hz 69
+('EX', 'two') n 3 dist 318+-15 wall 1 opp 4 clean 1 behind 16.0 stalls 1 pass 7.5 hz 60

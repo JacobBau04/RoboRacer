@@ -1,0 +1,14 @@
+runs common to every config: 10
+d0 score 314.1 dist 328.1+-8.0 contacts 7 clean 5 hz 66
+d2 score 280.1 dist 314.1+-44.3 contacts 158 clean 4 hz 67
+d3 score 315.8 dist 329.8+-7.6 contacts 7 clean 5 hz 67
+d4 score 323.9 dist 331.9+-4.1 contacts 4 clean 7 hz 66
+d5 score 295.1 dist 305.1+-67.6 contacts 5 clean 6 hz 67
+d6 score 305.0 dist 313.0+-68.9 contacts 4 clean 7 hz 68
+d8 score 275.1 dist 281.1+-87.8 contacts 3 clean 7 hz 68
+d9 score 312.9 dist 322.9+-9.3 contacts 5 clean 6 hz 69
+p0 score 297.0 dist 323.0+-41.1 contacts 143 clean 5 hz 74
+p1 score 328.0 dist 334.0+-14.4 contacts 3 clean 8 hz 73
+p2 score 324.4 dist 338.4+-3.3 contacts 7 clean 6 hz 75
+p3 score 332.0 dist 334.0+-14.1 contacts 1 clean 9 hz 75
+BEST d4 p3

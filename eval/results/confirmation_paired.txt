@@ -1,0 +1,15 @@
+all div 36 mean 325 sd 28 median 334 wall 49 opp 19 clean 20 stall 3 dist@nostall 332
+all p 36 mean 308 sd 76 median 338 wall 199 opp 40 clean 17 stall 7 dist@nostall 339
+all pt 36 mean 335 sd 12 median 338 wall 7 opp 22 clean 26 stall 1 dist@nostall 337
+   div - p mean 16.8 CI -8..45 wins 10/36
+   div - pt mean -10.2 CI -21..-1 wins 7/36
+regular div 18 mean 333 sd 6 median 335 wall 0 opp 11 clean 11 stall 0 dist@nostall 333
+regular p 18 mean 316 sd 72 median 338 wall 171 opp 19 clean 8 stall 3 dist@nostall 338
+regular pt 18 mean 338 sd 4 median 339 wall 0 opp 9 clean 13 stall 0 dist@nostall 338
+   div - p mean 17.0 CI -5..55 wins 5/18
+   div - pt mean -5.0 CI -8..-2 wins 4/18
+sudden div 18 mean 317 sd 37 median 330 wall 49 opp 8 clean 9 stall 3 dist@nostall 331
+sudden p 18 mean 300 sd 79 median 338 wall 28 opp 21 clean 9 stall 4 dist@nostall 339
+sudden pt 18 mean 332 sd 17 median 337 wall 7 opp 13 clean 13 stall 1 dist@nostall 336
+   div - p mean 16.5 CI -22..60 wins 5/18
+   div - pt mean -15.3 CI -37..2 wins 3/18
