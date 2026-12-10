@@ -44,13 +44,27 @@ def measure(log):
             'stalled': int(stopped > 10)}
 
 
-def show_table(runs):
+finished = {}       # results already worked out, so each log is only read once
+
+
+def result_of(folder):
+    """The results of one race, or None if it hasn't been run."""
+    if folder not in finished:
+        log = load(folder)
+        if log is None:
+            return None
+        finished[folder] = measure(log)
+    return finished[folder]
+
+
+def show_table(runs, show=True):
+    """Build the table, save it, and print it if `show` is True."""
     results = []
     for row, opponent, planner, seed, race in all_races():
-        log = load(f'{runs}/{race}')
-        if log is not None:
+        result = result_of(f'{runs}/{race}')
+        if result is not None:
             results.append({'row': row, 'planner': planner, 'opponent': opponent, 'seed': seed,
-                            **measure(log), 'race': race})
+                            **result, 'race': race})
 
     table = []      # one line per scenario and planner
     lines = ['Each box: average distance, total contacts (wall + opponent), stalls, number of races.', '',
@@ -69,7 +83,8 @@ def show_table(runs):
             table.append({'scenario': row, 'planner': planner, 'average_distance_m': round(float(distance), 1),
                           'total_contacts': contacts, 'stalls': stalls, 'races': len(mine)})
         lines.append(f'| {row} | ' + ' | '.join(boxes) + ' |')
-    print('\n'.join(lines))
+    if show:
+        print('\n'.join(lines))
 
     # Save it: the recorded races go in results/, your own go in my_runs/
     if results:
@@ -78,7 +93,8 @@ def show_table(runs):
         save_csv(f'{folder}/final_races.csv', results)
         with open(f'{folder}/final_table.md', 'w') as f:
             f.write('\n'.join(lines) + '\n')
-        print(f'\nSaved final_table.csv and final_races.csv in {folder}')
+        if show:
+            print(f'\nSaved final_table.csv and final_races.csv in {folder}')
 
 
 def save_csv(file, rows):

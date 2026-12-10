@@ -8,7 +8,7 @@ Each race takes about 2.5 minutes.
     python3 run.py brake               every planner
     python3 run.py all                 the whole table (about 12 hours)
 
-It prints the results table at the end. Races you've already run are skipped, so you can
+It updates my_runs/final_table.csv after every race, and prints the table at the end. Races you've already run are skipped, so you can
 stop and continue later. Delete my_runs/ to start over.
 """
 import os
@@ -17,7 +17,7 @@ import sys
 from params import PLANNERS
 from races import all_races
 from sim import EVAL, Race, check_ready
-from table import load, measure, show_table
+from table import result_of, show_table
 
 
 def list_options():
@@ -47,7 +47,7 @@ def main():
         print(f'[{number}/{len(races)}] {planner} vs {opponent}, seed {seed}: ', end='', flush=True)
         folder = f'{EVAL}/my_runs/{name}'
 
-        if load(folder) is None:        # not run yet
+        if result_of(folder) is None:       # not run yet
             race = Race(planner, opponent, seed, watch=False, folder=folder)
             try:
                 race.run()
@@ -57,10 +57,11 @@ def main():
             finally:
                 race.stop()
 
-        log = load(folder)
-        print(measure(log) if log is not None else f'FAILED, see the logs in {folder}', flush=True)
+        result = result_of(folder)
+        print(result or f'FAILED, see the logs in {folder}', flush=True)
+        show_table(f'{EVAL}/my_runs', show=False)       # update the CSVs after every race
 
-    # Make the table from every race you've run so far
+    # Show the table from every race you've run so far
     print()
     show_table(f'{EVAL}/my_runs')
 
