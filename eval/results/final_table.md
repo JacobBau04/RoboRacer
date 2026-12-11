@@ -2,11 +2,11 @@ Each box: average distance, total contacts (wall + opponent), stalls, number of 
 
 | Scenario | original | diverse | plain | tuned |
 |---|---|---|---|---|
-| Normal opponents (main) | 311 m, 9, 0 (15 races) | not run | 338 m, 8, 0 (15 races) | not run |
-| Normal opponents (second) | 299 m, 3, 0 (9 races) | 330 m, 4, 0 (9 races) | 336 m, 8, 0 (9 races) | not run |
-| Sudden braking | 211 m, 0, 1 (3 races) | 330 m, 4, 0 (3 races) | 339 m, 0, 0 (9 races) | 336 m, 0, 0 (6 races) |
-| Sudden cut-ins | 328 m, 0, 0 (3 races) | 329 m, 2, 0 (3 races) | 271 m, 218, 3 (9 races) | 338 m, 3, 0 (6 races) |
-| Braking + cut-ins | 318 m, 5, 1 (3 races) | 331 m, 0, 0 (3 races) | 272 m, 41, 4 (9 races) | 321 m, 17, 1 (6 races) |
-| Two opponents | 259 m, 144, 4 (12 races) | 221 m, 57, 4 (6 races) | 203 m, 205, 6 (12 races) | 298 m, 71, 1 (12 races) |
-| Real detector, weaving/random | 263 m, 30, 1 (6 races) | 296 m, 26, 0 (6 races) | 278 m, 71, 3 (6 races) | not run |
-| Slow opponent (0.6 m/s) | 160 m, 0, 2 (3 races) | 332 m, 0, 0 (3 races) | 335 m, 2, 0 (3 races) | not run |
+| Normal opponents (main) | 313 m, 10, 0 (15 races) | 326 m, 10, 0 (15 races) | 302 m, 465, 3 (15 races) | 336 m, 9, 0 (15 races) |
+| Normal opponents (second) | 314 m, 5, 0 (9 races) | 327 m, 6, 0 (9 races) | 312 m, 5, 1 (9 races) | 335 m, 5, 0 (9 races) |
+| Sudden braking | 301 m, 3, 0 (9 races) | 318 m, 1, 1 (9 races) | 337 m, 2, 0 (9 races) | 336 m, 0, 0 (9 races) |
+| Sudden cut-ins | 323 m, 6, 0 (9 races) | 331 m, 7, 0 (9 races) | 337 m, 7, 0 (9 races) | 295 m, 361, 2 (9 races) |
+| Braking + cut-ins | 314 m, 26, 2 (9 races) | 325 m, 16, 0 (9 races) | 329 m, 11, 1 (9 races) | 335 m, 6, 0 (9 races) |
+| Two opponents | 288 m, 22, 4 (12 races) | 298 m, 175, 4 (12 races) | 328 m, 26, 0 (12 races) | 255 m, 170, 3 (12 races) |
+| Real detector, weaving/random | 256 m, 18, 1 (6 races) | 279 m, 45, 1 (6 races) | 280 m, 3, 3 (6 races) | 256 m, 466, 2 (6 races) |
+| Slow opponent (0.6 m/s) | 272 m, 0, 0 (3 races) | 326 m, 0, 0 (3 races) | 336 m, 0, 0 (3 races) | 328 m, 0, 0 (3 races) |
