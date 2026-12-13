@@ -6,8 +6,8 @@
     odometry_topic: /ekf1/odometry
     update_trigger: scan
     base_to_laser_x: 0.27     # static TF base_link -> laser in sick_bringup_launch.py
-    angle_step: 18            # 811 SICK beams -> 46 rays
-    max_particles: 4000       # lower (e.g. 2000) if the CPU budget (step 1.5) needs it
+    angle_step: 18            # 811 SICK beams -> 46 rays (2026-12-06: tried 15 in run 10-53-03: heading slightly better, MPPI p95 +12 ms)
+    max_particles: 4000       # 2026-12-06: tried 6000 (run 10-50-08): no measurable gain, ~30% more PF time; lower if "possible" < ~25
     squash_factor: 2.2
     viz: 1
     max_viz_particles: 60

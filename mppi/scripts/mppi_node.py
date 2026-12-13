@@ -5,6 +5,9 @@ from typing import final
 
 import jax
 import jax.numpy as jnp
+import os
+jax.config.update('jax_compilation_cache_dir', os.path.expanduser('~/.cache/jax_mppi'))
+jax.config.update('jax_persistent_cache_min_compile_time_secs', 0.3)
 # GPU COPY: CPU-by-default, GPU-for-the-planner. Every small JAX op in the node (warm-start shift, opponent arrays,
 # slicing, float() reads, stats) stays on the CPU exactly as in the original: on the Orin each tiny GPU op costs a
 # 1.5-3 ms round trip, which made the whole callback ~150 ms slower. Only mppi_step (the T-rollout work) is sent to
@@ -148,6 +151,14 @@ NODE_DEFAULTS = {
     # every pose, as the original). The warm start shifts the plan by one DT (0.1 s) per planning step, so planning far
     # faster than ~10 Hz would change the controller; on the GPU the planner could otherwise run at the pose rate (25 Hz).
     'NODE_MIN_PERIOD_S': 0.0,
+    # 2026-12-06: yaw rate in predict_delay = v tan(steer) / (WB + K v^2) [K in s^2/m]; 0 = kinematic bicycle (original).
+    # The car turns less than the kinematic model over the delay window (servo lag + tyre slip): logs of 12-06 show
+    # 0.60x at 3.0 m/s and 0.50x at 3.5 m/s, i.e. K ~ 0.025; the steady-turn gain (0.72x at 3.0 m/s) gives K ~ 0.014.
+    'NODE_DELAY_YAW_K': 0.0,
+    # 2026-12-06 option A: yaw rate each MPPI rollout starts from. 'steady' (original) = the steady-state rate of each
+    # sample's own first steering command; 'measured' = the pose message's twist.angular.z (1A /state_estimate: gyro),
+    # so the plans know the car is still rotating (straight-line fishtail at 3.75 m/s, run 2026-12-06_11-50-15).
+    'NODE_YAW_RATE_INIT': 'steady',
 }
 SPEED_ANCHORS = ('measured', 'previous')
 ANCHOR_MAX_GAP_S = 0.3      # longer than this since the last command (or since /teleop): re-anchor on v_meas
@@ -505,7 +516,7 @@ def step_st(z, u, cfg):
     return z
 
 
-def st_initial_state(x0, u0, cfg):
+def st_initial_state(x0, u0, cfg, r0=None):
     """[x0, r, beta] with r and beta at their steady-state values for the first command (no yaw-rate
     measurement is used: the car's pose comes from the particle filter)."""
     g = 9.81
@@ -516,6 +527,8 @@ def st_initial_state(x0, u0, cfg):
     k_us = (1.0 / cfg.ST_C_SF - 1.0 / cfg.ST_C_SR) / (L * cfg.ST_MU * g)
     r_ss = v * jnp.tan(delta) / (L * (1.0 + k_us * v ** 2))
     r_ss = jnp.clip(r_ss, -cfg.ST_MU * g / vs, cfg.ST_MU * g / vs)  # lateral acceleration <= mu g
+    if r0 is not None:   # 2026-12-06 option A: start from the measured yaw rate (NODE_YAW_RATE_INIT 'measured')
+        r_ss = jnp.asarray(r0, dtype=x0.dtype)
     beta_ss = lr * r_ss / vs - vs * r_ss / (cfg.ST_MU * g * cfg.ST_C_SR)
     low = v < cfg.ST_V_MIN
     r0 = jnp.where(low, v * jnp.tan(delta) / L, r_ss)
@@ -523,17 +536,17 @@ def st_initial_state(x0, u0, cfg):
     return jnp.concatenate([x0, jnp.stack([r0, beta0]).astype(x0.dtype)])
 
 
-def simulate_st(x0, U, cfg):
+def simulate_st(x0, U, cfg, r0=None):
     """simulate() for the single-track model: same inputs and output ([x, y, yaw, v] per step)."""
     def f(z, u):
         z_next = step_st(z, u, cfg)
         return z_next, z_next[:4]
 
-    _, trajectories = jax.lax.scan(f, st_initial_state(x0, U[0], cfg), U)
+    _, trajectories = jax.lax.scan(f, st_initial_state(x0, U[0], cfg, r0), U)
     return jnp.vstack((x0, trajectories))
 
 
-def simulate(x0, U, cfg):
+def simulate(x0, U, cfg, r0=None):
     """
     Simulate one control sequence from x0
     :param x0: initial state, shape (NX,)
@@ -541,7 +554,7 @@ def simulate(x0, U, cfg):
     :return: states x_0 ... x_H, shape (H+1, NX), starting with x0
     """
     if cfg.DYN_MODEL == 'st':   # 2026-12-03: dynamic single-track model (see dynamics_st)
-        return simulate_st(x0, U, cfg)
+        return simulate_st(x0, U, cfg, r0)
     if cfg.DYN_MODEL != 'kinematic':
         raise ValueError(f"DYN_MODEL must be 'kinematic' or 'st', got {cfg.DYN_MODEL!r}")
 
@@ -558,7 +571,7 @@ def simulate(x0, U, cfg):
 simulate_jit = jax.jit(simulate, static_argnames=("cfg",))
 
 
-def rollout(x0, U, cfg):
+def rollout(x0, U, cfg, r0=None):
     """
     Simulate all T sampled control sequences from x0, in parallel
     :param x0: initial state, shape (NX,)
@@ -566,8 +579,8 @@ def rollout(x0, U, cfg):
     :return: states, shape (T, H+1, NX)
     """
 
-    rollout_batched = jax.vmap(simulate,in_axes=(None,0,None))
-    rollout_trajectories = rollout_batched(x0,U,cfg)
+    rollout_batched = jax.vmap(simulate,in_axes=(None,0,None,None))
+    rollout_trajectories = rollout_batched(x0,U,cfg,r0)
 
 
     return rollout_trajectories
@@ -935,7 +948,7 @@ def cost(X, U, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env,
 
 @partial(jax.jit, static_argnames=("cfg", "wall_env"))
 def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, wall_env, w_d, kappa_ref=None,
-              opp_w=None):
+              opp_w=None, r0=None):
     """
     One MPPI update (README Section IV)
     :param key: JAX random key, a new one at every call
@@ -989,7 +1002,7 @@ def mppi_step(key, U, x0, ref, cfg, opponent_xy_0,opponent_xy_1,opponent_xy_2, w
         sampled_controls = sampled_controls.at[:cfg.N_STRUCT].set(struct)
     # TODO 2. Simulate: roll out all T sequences from x0
 
-    all_trajectories = rollout(x0, sampled_controls, cfg)
+    all_trajectories = rollout(x0, sampled_controls, cfg, r0)
 
     # TODO 3. Score: the cost of each step of each sample, c of shape (T, H)
     #         (vectorize cost() with jax.vmap), then the cost-to-go
@@ -1134,7 +1147,7 @@ def frenet_cheap_vs_exact(X, ref):
 
 
 def mppi_step_dev(key, U, x0, ref, cfg, opponent_xy_0, opponent_xy_1, opponent_xy_2, wall_env, w_d, kappa_ref=None,
-                  opp_w=None):
+                  opp_w=None, r0=None):
     """GPU COPY: mppi_step on MPPI_GPU (its array inputs are moved there, so the compiled step runs on the GPU),
     returned the same way the node uses it: the new U, the sampled costs and the ESS back on the CPU (one transfer);
     the sampled paths / controls stay on the GPU (only snapshots and one stats figure read them)."""
@@ -1143,7 +1156,7 @@ def mppi_step_dev(key, U, x0, ref, cfg, opponent_xy_0, opponent_xy_1, opponent_x
     put = lambda a: None if a is None else jax.device_put(a, MPPI_GPU)
     U_new, paths, costs, controls, ess = mppi_step(
         put(key), put(U), put(x0), put(ref), cfg, put(opponent_xy_0), put(opponent_xy_1), put(opponent_xy_2),
-        wall_env, put(w_d), put(kappa_ref), opp_w=put(opp_w))
+        wall_env, put(w_d), put(kappa_ref), opp_w=put(opp_w), r0=put(r0))
     U_new, costs, ess = jax.device_put((U_new, costs, ess), MPPI_CPU)
     return U_new, paths, costs, controls, ess
 
@@ -1745,7 +1758,8 @@ class MPPI(Node):
             self.wall_env,
             self.w_d_full,
             jnp.zeros(self.config.H, dtype=jnp.float32),   # HOUSTON NIGHT: same signature as the real calls
-            opp_w=self.opp_w_ones
+            opp_w=self.opp_w_ones,
+            r0=self.yaw_rate_r0(0.0)   # option A: compile the path the real calls use
         )
 
         if self.publish_debug:
@@ -2216,6 +2230,7 @@ class MPPI(Node):
             return x, y, yaw
         n = max(1, int(round(tau / 0.01)))           # 10 ms Euler steps
         dt = tau / n
+        k_yaw = float(self.night_node.get('NODE_DELAY_YAW_K', 0.0))   # 2026-12-06, see NODE_DEFAULTS
         i = 0
         for k in range(n):
             ts = now - tau + k * dt
@@ -2224,8 +2239,16 @@ class MPPI(Node):
             steer = hist[i][2] if hist[i][0] <= ts else 0.0   # nothing sent yet: straight
             x += v * math.cos(yaw) * dt
             y += v * math.sin(yaw) * dt
-            yaw += v * math.tan(steer) / self.config.WB * dt
+            yaw += v * math.tan(steer) / (self.config.WB + k_yaw * v * v) * dt
         return x, y, yaw
+
+    def yaw_rate_r0(self, r):
+        """2026-12-06 option A: the yaw rate MPPI's rollouts start from: None = the original steady-state guess
+        (NODE_YAW_RATE_INIT 'steady'), else the measured rate as a float32 array, clipped to +-4 rad/s."""
+        if str(self.night_node.get('NODE_YAW_RATE_INIT', 'steady')) != 'measured':
+            return None
+        r = float(r) if math.isfinite(float(r)) else 0.0
+        return jnp.asarray(min(max(r, -4.0), 4.0), dtype=jnp.float32)
 
     def odom_callback(self, odom_msg):
         t_callback = time.perf_counter()   # for /mppi/stats (publish_debug)
@@ -2346,6 +2369,7 @@ class MPPI(Node):
         _ik = np.argmin((self.ref_x[None, :] - _rp[:, 0:1]) ** 2 + (self.ref_y[None, :] - _rp[:, 1:2]) ** 2, axis=1)
         self.last_kappa_ref = self.ref_kappa[_ik].astype(np.float32)
         kappa_ref = jnp.asarray(self.last_kappa_ref, dtype=jnp.float32)
+        r0_meas = self.yaw_rate_r0(odom_msg.twist.twist.angular.z)   # option A (None = original)
         t_mppi = time.perf_counter()
         self.U, sampled_paths, sampled_costs, sampled_controls, _ess = mppi_step_dev(   # GPU COPY
             subkey,
@@ -2359,7 +2383,8 @@ class MPPI(Node):
             self.wall_env,
             self.last_w_d,
             kappa_ref,
-            opp_w=self.last_opp_w
+            opp_w=self.last_opp_w,
+            r0=r0_meas
         )
         self.last_ess_used = _ess
         if self.publish_debug:
@@ -2369,7 +2394,8 @@ class MPPI(Node):
         selected_trajectory = simulate_jit(
             vehicle_state,
             self.U,
-            self.config
+            self.config,
+            r0_meas
         )
 
         now = time.monotonic()

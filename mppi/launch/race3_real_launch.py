@@ -125,10 +125,20 @@ def _nodes(context, csv_path, map_yaml, max_speed):
     config = a['config']
     name, source = estimators.resolve(a['estimator'], config)
     est = estimators.load(name)
-    m = est['mppi']
+    m = dict(est['mppi'])
     pose_topic = m['pose_topic']
+    # GPU COPY 2026-12-05: a top-level 'delay_comp: <s>' in the config file replaces the estimator's value
+    import yaml
+    with open(config) as f:
+        file_dc = (yaml.safe_load(f) or {}).get('delay_comp')
+    dc_note = ''
+    if file_dc is not None:
+        if isinstance(file_dc, bool) or not isinstance(file_dc, (int, float)) or not 0.0 <= file_dc <= 0.5:
+            raise RuntimeError(f"delay_comp in {config} must be a number of seconds in [0, 0.5], got {file_dc!r}")
+        dc_note = f" (config file override; estimator {name} has {m['delay_comp']})"
+        m['delay_comp'] = float(file_dc)
     log = [LogInfo(msg=f"[race3_real] estimator {name} (from {source}): pose {pose_topic}, "
-                       f"pose_offset {m['pose_offset']}, delay_comp {m['delay_comp']}, "
+                       f"pose_offset {m['pose_offset']}, delay_comp {m['delay_comp']}{dc_note}, "
                        f"detector laser_x_offset {m['detector_laser_x_offset']}")]
     if a['check_estimator'].lower() == 'true':
         log.append(LogInfo(msg=estimators.check_running(est)))   # raises (launch stops) on a mismatch
@@ -177,7 +187,7 @@ def _nodes(context, csv_path, map_yaml, max_speed):
             'wall_map_yaml': map_yaml,
             'waypoint_path': csv_path,
             'pose_offset': m['pose_offset'],   # pf 0.27 (LiDAR -> rear axle), 1A 0.0
-            'delay_comp': m['delay_comp'],     # pf 0.20, 1A 0.14 (the assembler already removes ~0.06 s)
+            'delay_comp': m['delay_comp'],     # pf 0.20, 1A 0.14 (the assembler already removes ~0.06 s); GPU: config 'delay_comp' wins
             'max_steer': ParameterValue(LaunchConfiguration('max_steer'), value_type=float),
             'max_speed': ParameterValue(max_speed, value_type=float),
             'night_cfg': ParameterValue(LaunchConfiguration('night_cfg'), value_type=str),

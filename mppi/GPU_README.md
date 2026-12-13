@@ -67,8 +67,10 @@ differently, so only the timing numbers can be credited to the GPU for certain.
 
 ## Things to know
 
-- `delay_comp` is still 0.14 s, tuned for the slower CPU node. The GPU node responds about 27 ms sooner, so about
-  0.11-0.12 s may fit better (not tested).
+- `delay_comp`: since 2026-12-05 ~22:00 the car config sets `delay_comp: 0.17` (top-level key, read by
+  `race3_real_launch.py`; it replaces the 1A estimator's 0.14). 0.14 was tuned on the MPC (12 ms solve), so it is too
+  small for MPPI, not too big: delay_comp = actuation delay after /drive (~0.13 s; /drive -> yaw-rate lag 120 ms in all
+  7 runs of 12-05) + pose-in -> /drive-out (GPU ~44 ms). The three GPU runs above used 0.14. Delete the line to go back.
 - On the car a plan takes about 32 ms, against 15-20 ms on the bench. This is probably because the other nodes are
   sharing the CPU at the same time (not confirmed).
 - The run summary warning "require_matching_frames ... detects nothing" is wrong: the detector worked (1,462
