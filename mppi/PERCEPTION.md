@@ -7,6 +7,17 @@ use one shared path-prediction implementation.
 
 ## Controller interface
 
+
+
+
+source ~/f1tenth_gpu_ws/gpu_env.sh
+
+ros2 launch mppi race3_real_debug_launch.py map:=race3_final \
+  raceline:=race3_final/race3_final_s36_m40_mu32_v375.csv v_max:=3.75 estimator:=1A \
+  config:=$HOME/f1tenth_gpu_ws/src/RoboRacer_B_est/mppi/config/mppi_params_opptrack_gpu.yaml \
+  note:="lower straight steering noise (U_STD 0.15, KAPPA 0.25)"
+
+
 No controller changes are needed. These topics and message types are preserved:
 
 | Producer | Topics | Message |
