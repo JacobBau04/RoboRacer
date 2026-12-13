@@ -2,13 +2,23 @@
 Car model (from the car reference / TUNING_LOG): kinematic bicycle WB 0.324, wheels turn 0.9x the command,
 steering acts d_act = 0.14 s after the command, pose shows the car d_pose = 0.06 s late (total 0.20 s),
 speed: first-order, kp 5 1/s speeding up, 1 1/s braking. Pose = LiDAR point 0.27 m ahead of the rear axle.
-Usage: python3 closed_loop_test.py <seconds per run> <delay_comp> [<delay_comp> ...]"""
+Usage: python3 closed_loop_test.py <seconds per run> <delay_comp> [<delay_comp> ...]
+2026-12-04 (from RoboRacer_B_est_mf): env CONFIG=<mppi config yaml> and DYN=<kinematic|st|st_mf> pass config_file and
+dyn_model to the node; env PLANT=mf replaces the kinematic car by a single-track car with the Magic Formula tyres
+(tools/tyre_fit.py, exact formulas; PLANT_MU / PLANT_BF, default 0.47 / 5.0 = the 12-02 race3 fit; steering
+gain PLANT_GAIN 1.0). Example (race3_final):
+  MAP=.../maps/race3_final.yaml CSV=.../race3_final/race3_final_s36_m40_mu35.csv CONFIG=.../mppi_params_opptrack_gpu.yaml \
+  DYN=st_mf PLANT=mf MAX_SPEED_PARAM=3.0 PERIOD=0.09 python3 mppi/tools/closed_loop_test.py 45 0.14
+  (MAX_SPEED_PARAM = the launch's max_speed; PERIOD = the car's control period, to run at the Jetson's rate)"""
 import os, sys, time, math, io, contextlib, bisect
 import numpy as np
 WS = '/home/nvidia/f1tenth_ws'; SRC_DEFAULT = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'scripts')); sys.path.insert(0, os.environ.get('SRC', SRC_DEFAULT)); SHARE = f'{WS}/install/mpc/share/mpc/waypoints'
 import rclpy
 rclpy.init(args=['--ros-args', '-p', 'wall_map_yaml:=' + os.environ.get('MAP', f'{WS}/src/particle_filter_notf/maps/levine_2nd.yaml'), '-p', 'waypoint_path:=' + os.environ.get('CSV', f'{SHARE}/levine_race.csv'),
-                 ] + ([] if os.environ.get('ORIG') else ['-p', 'pose_offset:=0.27', '-p', 'delay_comp:=0.20']))
+                 ] + ([] if os.environ.get('ORIG') else ['-p', 'pose_offset:=0.27', '-p', 'delay_comp:=0.20'])
+                 + (['-p', 'config_file:=' + os.environ['CONFIG']] if os.environ.get('CONFIG') else [])
+                 + (['-p', 'dyn_model:=' + os.environ['DYN']] if os.environ.get('DYN') else [])
+                 + (['-p', 'max_speed:=' + os.environ['MAX_SPEED_PARAM']] if os.environ.get('MAX_SPEED_PARAM') else []))
 from nav_msgs.msg import Odometry
 import mppi_node as M
 if os.environ.get('ORIG'):
@@ -63,6 +73,16 @@ def _diag_step(*a, **k):
     return r
 M.mppi_step = _diag_step
 
+PLANT = os.environ.get('PLANT', 'kinematic')
+if PLANT == 'mf':
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import tyre_fit as TF
+    from dataclasses import replace as _replace
+    PCAR = _replace(TF.Car(), MF_MU=E('PLANT_MU', 0.47), MF_B_F=E('PLANT_BF', 5.0))
+    PGAIN = E('PLANT_GAIN', 1.0)
+print(f'plant: {PLANT}' + (f' (MF_MU {PCAR.MF_MU}, MF_B_F {PCAR.MF_B_F}, steer gain {PGAIN})' if PLANT == 'mf' else ''), file=sys.stderr)
+
+
 def run(duration, delay_comp):
     DIAG['ess'].clear(); DIAG['hit'].clear()
     if hasattr(node, 'delay_comp'): node.delay_comp = delay_comp
@@ -74,6 +94,7 @@ def run(duration, delay_comp):
         tn = time.monotonic(); cmds.append((tn, m.drive.speed, m.drive.steering_angle)); ctimes.append(tn)
     node.drive_pub_.publish = pub
     x, y, yaw, v = rx[0], ry[0], ryaw[0], 0.0
+    r_p, beta_p = 0.0, 0.0                                   # PLANT=mf: yaw rate, side slip
     t = time.monotonic(); t_end = t + duration
     hist_t, hist_s = [t], [(x, y, yaw, v)]
     errs, steers, steer_t, walls, solves = [], [], [], [], []
@@ -84,9 +105,21 @@ def run(duration, delay_comp):
             dt = min(0.005, now - t)
             k = bisect.bisect_right(ctimes, t - D_ACT) - 1
             _, v_cmd, d_cmd = cmds[k]
-            v += (KP_UP if v_cmd > v else KP_DN) * (v_cmd - v) * dt
-            x += v * math.cos(yaw) * dt; y += v * math.sin(yaw) * dt
-            yaw += v * math.tan(GAIN * d_cmd) / WB * dt; t += dt
+            a_p = (KP_UP if v_cmd > v else KP_DN) * (v_cmd - v)
+            v += a_p * dt
+            if PLANT == 'mf':                                 # single-track car with Magic Formula tyres
+                d_w = PGAIN * d_cmd
+                if v < PCAR.V_MIN:
+                    r_p = v * math.tan(d_w) / WB; beta_p = math.atan(PCAR.LR * math.tan(d_w) / WB)
+                else:
+                    rd, bd = TF.f_mf(np.array(r_p), np.array(beta_p), np.array(v), np.array(a_p), np.array(d_w), PCAR)
+                    r_p += float(rd) * dt; beta_p += float(bd) * dt
+                x += (v * math.cos(yaw + beta_p) + PCAR.LR * r_p * math.sin(yaw)) * dt
+                y += (v * math.sin(yaw + beta_p) - PCAR.LR * r_p * math.cos(yaw)) * dt
+                yaw += r_p * dt; t += dt
+            else:
+                x += v * math.cos(yaw) * dt; y += v * math.sin(yaw) * dt
+                yaw += v * math.tan(GAIN * d_cmd) / WB * dt; t += dt
             hist_t.append(t); hist_s.append((x, y, yaw, v))
         if now >= t_end: break
         j = max(0, bisect.bisect_right(hist_t, now - D_POSE) - 1)   # pose is D_POSE old
@@ -95,6 +128,8 @@ def run(duration, delay_comp):
         with contextlib.redirect_stdout(io.StringIO()):
             node.odom_callback(odom(px + LIDAR * math.cos(pyaw), py + LIDAR * math.sin(pyaw), pyaw, pv))
         solves.append(time.perf_counter() - t0)
+        if os.environ.get('PERIOD'):                        # emulate the car's control period (Jetson ~0.09 s)
+            time.sleep(max(0.0, float(os.environ['PERIOD']) - (time.perf_counter() - t0)))
         e, i = lat_err(x, y); errs.append(e); walls.append(wall_dist(x, y))
         if os.environ.get('DEBUG') and len(errs) % 4 == 0:
             r0 = None

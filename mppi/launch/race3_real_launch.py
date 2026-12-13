@@ -11,6 +11,14 @@ then:
     ros2 launch mppi race3_real_launch.py detector:=python
     ros2 launch mppi race3_real_launch.py detector:=python controller:=false  # perception only
     ros2 launch mppi race3_real_launch.py scan_stamp_at_end:=false  # first-beam driver stamps
+    ros2 launch mppi race3_real_launch.py dyn_model:=st_mf   # MPPI's model: kinematic | st | st_mf ('' = config)
+
+DYNAMICS SWITCH (from RoboRacer_B_est_mf 2026-12-04, GPU branch 2026-12-13): dyn_model:= picks MPPI's rollout model
+for this launch only (or set DYN_MODEL in the config file):
+    kinematic : bicycle, no tyre slip (the steering post-map table is switched on automatically)
+    st        : single-track, linear tyres clipped at mu * load (the car's model since 12-03, as raced 12-06)
+    st_mf     : single-track, Magic Formula tyres of the min-time raceline optimizer (MF_MU, MF_B_F in the config)
+    ''        : (default) DYN_MODEL of the config file. The node logs 'DYNAMICS MODEL: ...' at start.
 With the run recorder: race3_real_debug_launch.py (includes this file).
 
 ESTIMATOR SWITCH (RoboRacer_B_est, 2026-12-04): 'estimator: pf | 1A' in the config file (the
@@ -92,6 +100,10 @@ def generate_launch_description():
     check_arg = DeclareLaunchArgument(
         'check_estimator', default_value='true',
         description='true: stop unless the running localization matches the estimator')
+    dyn_model_arg = DeclareLaunchArgument(
+        'dyn_model', default_value='', choices=['', 'kinematic', 'st', 'st_mf'],
+        description="MPPI rollout model: kinematic | st (linear tyres) | st_mf (Magic Formula tyres); "
+                    "'' = DYN_MODEL of the config file")
     map_yaml = PathJoinSubstitution([bringup_share, 'maps', [LaunchConfiguration('map'), '.yaml']])
     # MPPI, the detector and the predictor all read the same raceline file
     ms, vm = LaunchConfiguration('max_steer'), LaunchConfiguration('v_max')
@@ -114,6 +126,7 @@ def generate_launch_description():
         beam_offset_arg,
         estimator_arg,
         check_arg,
+        dyn_model_arg,
         OpaqueFunction(function=_nodes, args=[csv_path, map_yaml, max_speed]),
     ])
 
@@ -144,6 +157,8 @@ def _nodes(context, csv_path, map_yaml, max_speed):
         log.append(LogInfo(msg=estimators.check_running(est)))   # raises (launch stops) on a mismatch
     else:
         log.append(LogInfo(msg='[race3_real] check_estimator false: NOT checking the running localization'))
+    log.append(LogInfo(msg=f"[race3_real] dyn_model: {a.get('dyn_model') or '(config file)'}, "
+                           f"raceline: {a.get('raceline') or '(from max_steer / v_max)'}"))
 
     opponent_detector = Node(
         package='mppi',
@@ -192,6 +207,8 @@ def _nodes(context, csv_path, map_yaml, max_speed):
             'max_speed': ParameterValue(max_speed, value_type=float),
             'night_cfg': ParameterValue(LaunchConfiguration('night_cfg'), value_type=str),
             'config_file': LaunchConfiguration('config'),
+            # dyn_model:= (2026-12-04): only passed when given; absent = the config file's DYN_MODEL
+            **({'dyn_model': a['dyn_model']} if a.get('dyn_model') else {}),
         }],
         # mppi_node hard-codes the sim's topic
         remappings=[('/ego_racecar/odom', pose_topic)],

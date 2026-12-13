@@ -135,7 +135,7 @@ mppi_config:
   # model predicts spins). ST_C_SF/ST_C_SR = understeer balance, K = (1/C_SF - 1/C_SR)/(WB*ST_MU*9.81), car ~0.033.
   # ST_I = turn-in speed (larger = slower). ST_M, ST_LF/LR, ST_H = mass and CG (gym values until the car is weighed).
   # ST_SUBSTEPS = accuracy vs compute (keep >= 2).
-  DYN_MODEL: 'st'  # ST-TUNED 2026-12-03 (was 'kinematic'; kinematic: 'kinematic'). 'kinematic' or 'st'
+  DYN_MODEL: 'st'  # ST-TUNED 2026-12-03 (was 'kinematic'; kinematic: 'kinematic'). 'kinematic', 'st' or 'st_mf' (Magic Formula tyres, MF_* below; launch dyn_model:= overrides)
   ST_MU: 0.45             # friction coefficient
   ST_C_SF: 6.0            # front cornering stiffness per unit load [1/rad]
   ST_C_SR: 9.0            # rear cornering stiffness per unit load [1/rad]
@@ -148,6 +148,38 @@ mppi_config:
   ST_TIRE_SAT: true       # cap tyre force at ST_MU * load
   ST_SUBSTEPS: 4          # integration sub-steps per DT
   STEER_GAIN_K: 0.0  # rollout yaw rate = v tan(d) / (WB (1 + K v^2)) (understeer, still kinematic)
+
+  # ---- NONLINEAR TYRES, DYN_MODEL 'st_mf' (from RoboRacer_B_est_mf 2026-12-04; GPU branch 2026-12-13) ----------
+  # Used only when DYN_MODEL is 'st_mf' (or launch dyn_model:=st_mf); with 'st' these lines change nothing.
+  # The 'st' model with the min-time raceline optimizer's Magic Formula tyres. Uses ST_LF, ST_LR, ST_H, ST_M, ST_I,
+  # ST_V_MIN, ST_SUBSTEPS above (change ST_I and st_mf changes too); ignores ST_MU, ST_C_SF, ST_C_SR, ST_TIRE_SAT.
+  # Drag, rolling resistance and downforce are left out. Starts from the measured yaw rate with
+  # NODE_YAW_RATE_INIT 'measured', as 'st'. NOT YET DRIVEN ON THE CAR: first run slow (v_max 3) with a spotter.
+  # Checked offline on car logs (mppi/tools/tyre_fit.py, 1-s heading error in corners): race3 12-02 kinematic 0.49,
+  # st 0.27, st_mf 0.20 rad; 11-30 st 0.11, st_mf 0.10; race3_final 12-05_12-24-14 st 0.18, st_mf 0.13 rad.
+  # Compute on the Jetson GPU, T 4096 (2026-12-13, mppi/tools/bench_dynamics.py): same as 'st' (~11 ms mppi_step).
+  #   TUNE ONLY THESE TWO (most effect first):
+  #     MF_MU    grip: peak lateral acceleration ~ MF_MU * 9.81 (0.47 -> 4.5 m/s^2). Lower = MPPI expects less
+  #              grip = slower, wider, safer corners. The car ran wide / understeered: LOWER it (0.03 steps).
+  #              MPPI corners clearly slower than the car can: raise it (0.03 steps, max ~0.60).
+  #     MF_B_F   front tyre stiffness: lower = softer front = more understeer at every speed. Car turns in less
+  #              than MPPI expects (runs wide at corner entry even at low speed): lower it (5.0 -> 4.0 -> 3.5).
+  #   Refit both from new laps: python3 mppi/tools/tyre_fit.py mppi/data/<run> ...  (prints the best pair)
+  MF_MU: 0.47             # 12-02 race3 peak a_y 4.6 m/s^2 / g (no plateau seen: grip may be higher)
+  MF_B_F: 5.0             # best yaw prediction on 12-02 and 11-30 race3 logs (understeer-curve fit: 3.5)
+  MF_B_R: 10.0            # held at 10 in the fits; keep
+  MF_C_F: 2.5             # shape (the optimizer's value); keep
+  MF_C_R: 2.5
+  MF_E_F: 1.0
+  MF_E_R: 1.0
+  MF_EPS_F: -0.1          # load dependence; keep
+  MF_EPS_R: -0.1
+  MF_FZ0: 39.24           # [N] keep (the fits assumed it)
+  MF_COMBINED: false      # true = friction ellipse with braking/drive force (predicts rotation under hard
+                          # braking in corners; NOT validated on the car)
+  MF_KF_X: 0.5            # front share of drive / brake force (4x4)
+  MF_FAST: true           # small-angle slip + polynomial Magic Formula: same compute as 'st', rollouts within
+                          # ~2 cm of the exact formulas. false = exact (more compute: only to compare)
 
   # ==== 5. FOLLOWING THE RACELINE: reference and tracking costs =====================================================
   # The reference is the raceline ahead at a speed the car can reach ('reachable'). TRACK_D_PENALTY = cost of being

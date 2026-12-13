@@ -141,3 +141,38 @@ it has no effect). The Python detector (`detector:=python`, `opponent_4_car_dete
   0.12 s steering delay, +0.054 m/s braking bias), race3_final from s 37 m, mode switched in the config file: 'measured'
   reached s 44.8 at 2.73 m/s vs line 2.15 (+0.58, like the car), 'previous' at 2.12 (-0.03); no errors; same max lateral
   error (0.58 m) and closest wall (0.10 m, fake car) in both. NOT driven on the car yet.
+
+## 2026-12-13: Magic Formula tyre model `DYN_MODEL: 'st_mf'` on the GPU branch (config switch; default unchanged)
+- **Problem:** the `'st'` model's clipped linear tyre is not the tyre the raceline optimizer plans with, and its yaw
+  prediction leaves room: 1-s heading error in corners (`tyre_fit.py`, open loop like an MPPI rollout) race3 12-02
+  st 0.27 vs st_mf 0.20 rad; race3_final run 2026-12-05_12-24-14 st 0.18 vs st_mf 0.13 rad. `'st_mf'` existed only in
+  `~/f1tenth_ws/src/RoboRacer_B_est_mf` (COLCON_IGNOREd, built on 0dee2e4), which has none of the later race code
+  (opponent modes, GPU planner, race-day settings), so it could not run with the code the car races.
+- **Change:** ported only the tyre model from `_mf` (entries 4-5 of its log; details in its `JETSON_HANDOFF_2026-12-05.md`):
+  - `mppi_node.py`: `MF_*` config fields, the `'st_mf'` model (`mf_shape_poly`, `mf_forces`, `dynamics_st_mf`,
+    `step_st_mf`, `mf_small_slip`, `st_mf_initial_state`, `simulate_st_mf`, `DYN_MODELS`), node parameter `dyn_model`,
+    the `DYNAMICS MODEL: ...` start-up log line, and `_mf`'s steering post-map rule (table off with a tyre model; all
+    current 'st' configs already have it null, so nothing changes for them). New for this branch: `'st_mf'` takes the
+    measured yaw rate `r0` like `'st'` (`NODE_YAW_RATE_INIT 'measured'`, used by the race config); `_mf` predates it.
+  - `race3_real_launch.py`: launch argument `dyn_model:=` (`kinematic` | `st` | `st_mf`; empty = the config file).
+  - `mppi_params_opptrack_gpu.yaml`: `MF_*` block with tuning notes. `DYN_MODEL` stays `'st'`.
+  - New `mppi/tools/tyre_fit.py` (model comparison / MF_MU, MF_B_F fit on a run), `mppi/tools/bench_dynamics.py`
+    (`mppi_step` time per model; `--device gpu` default on this branch); `closed_loop_test.py` optional env
+    `CONFIG`, `DYN`, `PLANT=mf`, `MAX_SPEED_PARAM`, `PERIOD` (default behaviour unchanged).
+  - NOT ported from `_mf`: curvature scheduling of the cost/sampling (`KAPPA_SAT`, `STEER_CORR_*`, `KD/KV/KDS/KH_*`) and
+    `NODE_WARM_SHIFT` (other experiments, never driven), its min-time racelines (old race3 map frame), its
+    particle_filter config (levine_2nd).
+- **Why this fix:** a config value is the smallest switch with the old behaviour one edit away; porting the model alone
+  (not a merge of `_mf`) keeps `'st'` and `'kinematic'` exactly as raced.
+- **Use:** `DYN_MODEL: 'st_mf'` in the config file (back: `'st'`), or one launch with `dyn_model:=st_mf`. Tune `MF_MU`
+  and `MF_B_F` only (notes in the config). `'st_mf'` shares `ST_LF/LR/H/M/I` with `'st'`.
+- **Files:** `mppi/scripts/mppi_node.py`, `mppi/launch/race3_real_launch.py`, `mppi/config/mppi_params_opptrack_gpu.yaml`,
+  `mppi/tools/closed_loop_test.py`, new `mppi/tools/tyre_fit.py`, `mppi/tools/bench_dynamics.py`,
+  `mppi/test/test_dynamics_mf.py`.
+- **Tested:** offline, GPU venv on CPU: `test_dynamics_mf.py` 13/13 with `ORIG` = the committed node (kinematic and st
+  rollouts bit-identical; + 2 new tests: st_mf starts from the measured yaw rate, not below ST_V_MIN);
+  `test_speed_anchor.py` 10/10, `test_perception.py` 17/17. Full `mppi_step` with `mppi_params_opptrack_gpu.yaml`,
+  'st' and 'kinematic', r0 none / 0.4 / -1.2: bit-identical to the committed node; st_mf rollouts bit-identical to
+  `_mf`'s. Jetson GPU, T 4096: `mppi_step` median st 10.3-11.2 ms, st_mf 11.3 ms. Real node started alone on
+  ROS_DOMAIN_ID 88 with the race config, once as-is and once with `dyn_model:=st_mf`: both start, log the right
+  `DYNAMICS MODEL` line, otherwise identical start-up logs. NOT driven on the car: first st_mf run slow (v_max 3), spotter.

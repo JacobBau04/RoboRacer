@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from dataclasses import dataclass
 from functools import partial
+import functools
 from typing import final
 
 import jax
@@ -315,7 +316,7 @@ class MPPIConfig:
     # angle internally. Defaults fitted to the 2026-11-30 race3 car logs (IMU yaw rate vs steering + 0.14 s,
     # MPPI driving): yaw-rate error RMS 0.13 rad/s vs 0.25 for the kinematic model and 0.19 with the gym's
     # parameters. Chosen on the conservative side of the fit (best fit: mu 0.50, Cf 6-7, Cr 9-11).
-    DYN_MODEL: str = 'kinematic'   # 'kinematic' or 'st'
+    DYN_MODEL: str = 'kinematic'   # 'kinematic', 'st' or 'st_mf' (2026-12-04: Magic Formula tyres, see below)
     ST_MU: float = 0.45            # friction coefficient (fit 0.45-0.55; < 0.45 the model predicts spins the car did not do)
     ST_C_SF: float = 6.0           # front cornering stiffness per unit load [1/rad] (lateral force = mu * C * F_z * slip)
     ST_C_SR: float = 9.0           # rear cornering stiffness per unit load [1/rad]; Cr > Cf = understeer
@@ -327,6 +328,39 @@ class MPPIConfig:
     ST_V_MIN: float = 1.0          # below this speed: kinematic (the tyre equations divide by v)
     ST_TIRE_SAT: bool = True       # True: tyre force capped at mu * load (conservative); False: purely linear tyres
     ST_SUBSTEPS: int = 4           # integration sub-steps per DT (the tyre dynamics are stiff at low speed)
+
+    # ---- NONLINEAR TYRE MODEL (2026-12-04, RoboRacer_B_est_mf), used when DYN_MODEL == 'st_mf' ----------------
+    # The single-track model above, with the min-time raceline optimizer's tyre (simplified Magic Formula, as in
+    # global_racetrajectory_optimization/opt_mintime_traj/src/opt_mintime.py) instead of the clipped linear
+    # tyre. Same tyre numbers as params/race3.ini, so MPPI and the raceline expect the same car.
+    # Shares ST_LF, ST_LR, ST_H, ST_M, ST_I, ST_V_MIN, ST_SUBSTEPS with 'st'. Left out (as the characterization
+    # plan allows): drag, rolling resistance, downforce, lateral load transfer, powertrain.
+    #   per axle (2 tyres at fz = axle load / 2):  F_y = D sin(C atan(B a - E (B a - atan(B a)))),
+    #   D = 2 MF_MU fz (1 + EPS fz / MF_FZ0) = the axle's peak force
+    #   MF_COMBINED (default off): |F_y| <= sqrt(D^2 - F_x^2), F_x = the axle's share (MF_KF_X front) of m * a.
+    #   The optimizer has this friction ellipse only as a CONSTRAINT (its line never goes past it); its equations
+    #   have no such coupling, so off = the optimizer's dynamics. On: with the 50/50 brake split and the load
+    #   moving forward, hard braking in a corner takes relatively more grip from the rear and the model predicts
+    #   the car rotating. Not validated on the car: leave off unless the car is seen to do that.
+    # MF_MU and MF_B_F are the two tuning knobs. MF_MU 0.47: 12-02 race3 held peak a_y 4.6 m/s^2 (no plateau
+    # seen, so possibly higher). MF_B_F 5.0: best 1-s heading prediction in corners on the race3 car logs
+    # (mppi/tools/tyre_fit.py, open loop like an MPPI rollout): 12-02 0.200 rad (st 0.267, kinematic 0.487),
+    # 11-30 0.096 rad (st 0.112); the 12-02 understeer-curve fit gave 3.5 (0.208 / 0.157 rad), which the
+    # raceline optimizer uses (more understeer = slower hairpins = the safe side for the line).
+    # B_R, C, E, EPS, FZ0: the optimizer's defaults the fits assumed; keep them unless you refit.
+    MF_MU: float = 0.47            # friction: peak lateral acceleration ~ MF_MU * g
+    MF_B_F: float = 5.0            # front stiffness factor: lower = softer front = more understeer
+    MF_B_R: float = 10.0           # rear stiffness factor (held at 10 in the fit)
+    MF_C_F: float = 2.5
+    MF_C_R: float = 2.5
+    MF_E_F: float = 1.0
+    MF_E_R: float = 1.0
+    MF_EPS_F: float = -0.1         # load dependence of D
+    MF_EPS_R: float = -0.1
+    MF_FZ0: float = 39.24          # [N] nominal load of the eps term (the optimizer's value)
+    MF_COMBINED: bool = False      # friction ellipse with the longitudinal force (see above; not validated)
+    MF_KF_X: float = 0.5           # front share of drive and brake force (4x4, motor braking)
+    MF_FAST: bool = True           # small-angle slip + polynomial Magic Formula (~2-4x faster, ~2 cm); False = exact
 
     # ---- OPPONENT COST MODE (2026-12-04). Where the opponent positions in the opponent cost come from:
     #   'predicted' : the opponent_predictor node's paths (/opponents/predicted_path_i), time-aligned with the
@@ -546,6 +580,184 @@ def simulate_st(x0, U, cfg, r0=None):
     return jnp.vstack((x0, trajectories))
 
 
+# ---- NONLINEAR TYRE MODEL (2026-12-04), used when cfg.DYN_MODEL == 'st_mf' ----------------------------------
+# Same state, inputs, positions and low-speed blend as the 'st' model above (whose code is unchanged). What
+# differs: the Magic Formula axle force, the longitudinal-force terms of the optimizer's single-track equations
+# (the front F_x turns with the wheel), optionally the friction ellipse (MF_COMBINED), and the slip angles:
+#   MF_FAST false: exactly as opt_mintime.py (atan slip angles, exact rotations, exact Magic Formula)
+#   MF_FAST true (default): small-angle slip angles and side slip (as the 'st' model), and the Magic Formula
+#     as an odd polynomial in t = x / sqrt(1 + x^2), fitted once (numpy, when the step compiles) to the
+#     configured C, E; if that fit is worse than 1 % of the peak below x = B alpha = 3, the exact formula is
+#     used. Same rollouts within ~2 cm (p99, 2 s) as the exact model, about 2-4x less compute.
+# Compute: the steering trig is done once per step (not in every RK4 stage), and the axle forces go through
+# an optimization_barrier, because XLA otherwise recomputes them in every expression that uses them
+# (measured: 2x the cost). This changes no math.
+
+_barrier = getattr(jax.lax, 'optimization_barrier', lambda x: x)   # older JAX: no barrier (only slower)
+
+
+@functools.lru_cache(maxsize=None)
+def mf_shape_poly(C, E, deg=15):
+    """Coefficients a_k of sum a_k t^(2k+1), t = x / sqrt(1 + x^2), fitted to sin(C atan(x - E (x - atan x))),
+    and the fit's max error for 0 <= x <= 3 (in units of the peak). numpy, run at trace time."""
+    xx = np.concatenate([np.linspace(0.0, 3.0, 3000), np.linspace(3.0, 200.0, 3000)])
+    tt = xx / np.sqrt(1.0 + xx * xx)
+    shape = lambda x: np.sin(C * np.arctan(x - E * (x - np.arctan(x))))
+    ww = np.where(xx < 4.0, 1.0, 0.3)
+    A = np.stack([tt ** (2 * k + 1) for k in range((deg + 1) // 2)], 1)
+    coef = np.linalg.lstsq(A * ww[:, None], shape(xx) * ww, rcond=None)[0]
+    xc = np.linspace(0.0, 3.0, 3001)
+    tc = xc / np.sqrt(1.0 + xc * xc)
+    err = float(np.abs(np.stack([tc ** (2 * k + 1) for k in range(len(coef))], 1) @ coef - shape(xc)).max())
+    return tuple(float(c) for c in coef), err
+
+
+def _mf_shape(x, C, E, fast):
+    """sin(C atan(x - E (x - atan x))): the polynomial fit if fast and good enough, else exact."""
+    if fast:
+        coef, err = mf_shape_poly(float(C), float(E))
+        if err <= 0.01:
+            t = x * jax.lax.rsqrt(1.0 + x * x)
+            t2 = t * t
+            acc = coef[-1]
+            for c in coef[-2::-1]:
+                acc = acc * t2 + c
+            return t * acc
+    return jnp.sin(C * jnp.arctan(x - E * (x - jnp.arctan(x))))
+
+
+def mf_input(U, cfg):
+    """Extended input per step [a, delta, cos delta, sin delta, tan(delta) / L, kinematic slip], last axis.
+    Works for one input (2,) or a sequence (H, 2)."""
+    L = cfg.ST_LF + cfg.ST_LR
+    a, d = U[..., 0], U[..., 1]
+    td = jnp.tan(d)
+    return jnp.stack([a, d, jnp.cos(d), jnp.sin(d), td / L, jnp.arctan(cfg.ST_LR * td / L)], axis=-1)
+
+
+def mf_forces(z, ue, cfg):
+    """Axle forces of the 'st_mf' model at state z, extended input ue (mf_input):
+    lateral front / rear, longitudinal front / rear [N], and cos / sin of the side slip used."""
+    g = 9.81
+    lf, lr = cfg.ST_LF, cfg.ST_LR
+    L = lf + lr
+    m = cfg.ST_M
+    v, r, beta = z[3], z[4], z[5]
+    a, delta = ue[0], ue[1]
+    vs = jnp.maximum(v, cfg.ST_V_MIN)                      # the slip angles divide by v
+    fz_f = m * (g * lr - a * cfg.ST_H) / L                 # axle loads with longitudinal load transfer
+    fz_r = m * (g * lf + a * cfg.ST_H) / L
+    if cfg.MF_FAST:                                        # small angles, as 'st'
+        cb, sb = 1.0, beta
+        alpha_f = delta - beta - lf * r / vs
+        alpha_r = -beta + lr * r / vs
+    else:                                                  # opt_mintime.py
+        cb, sb = jnp.cos(beta), jnp.sin(beta)
+        vx, vy = vs * cb, vs * sb
+        alpha_f = delta - jnp.arctan2(vy + lf * r, vx)
+        alpha_r = jnp.arctan2(lr * r - vy, vx)
+    fzw_f, fzw_r = 0.5 * fz_f, 0.5 * fz_r                  # 2 tyres per axle
+    d_f = 2.0 * cfg.MF_MU * fzw_f * (1.0 + cfg.MF_EPS_F * fzw_f / cfg.MF_FZ0)   # peak force of each axle
+    d_r = 2.0 * cfg.MF_MU * fzw_r * (1.0 + cfg.MF_EPS_R * fzw_r / cfg.MF_FZ0)
+    f_f = d_f * _mf_shape(cfg.MF_B_F * alpha_f, cfg.MF_C_F, cfg.MF_E_F, cfg.MF_FAST)
+    f_r = d_r * _mf_shape(cfg.MF_B_R * alpha_r, cfg.MF_C_R, cfg.MF_E_R, cfg.MF_FAST)
+    fx_f = cfg.MF_KF_X * m * a                             # longitudinal force per axle (the speed loop makes a)
+    fx_r = (1.0 - cfg.MF_KF_X) * m * a
+    if cfg.MF_COMBINED:                                    # friction ellipse; keep >= 5 % of D so it never hits 0
+        cap_f = jnp.sqrt(jnp.maximum(d_f ** 2 - fx_f ** 2, (0.05 * d_f) ** 2))
+        cap_r = jnp.sqrt(jnp.maximum(d_r ** 2 - fx_r ** 2, (0.05 * d_r) ** 2))
+        f_f = jnp.clip(f_f, -cap_f, cap_f)
+        f_r = jnp.clip(f_r, -cap_r, cap_r)
+    f_f, f_r = _barrier((f_f, f_r))
+    return f_f, f_r, fx_f, fx_r, cb, sb
+
+
+def dynamics_st_mf(z, ue, cfg):
+    """Time derivative of z = [x_r, y_r, yaw, v, r, beta] with the Magic Formula tyres (see the block above).
+    ue: the extended input of mf_input (the steering trig is computed once per step there)."""
+    lr, lf = cfg.ST_LR, cfg.ST_LF
+    m = cfg.ST_M
+    yaw, v, r, beta = z[2], z[3], z[4], z[5]
+    a, cd, sd, tan_over_L, beta_kin = ue[0], ue[2], ue[3], ue[4], ue[5]
+    vs = jnp.maximum(v, cfg.ST_V_MIN)
+    f_f, f_r, fx_f, fx_r, cb, sb = mf_forces(z, ue, cfg)
+    c_db = cd * cb + sd * sb                               # cos(delta - beta)
+    s_db = sd * cb - cd * sb                               # sin(delta - beta)
+    r_dot_dyn = (lf * (f_f * cd + fx_f * sd) - lr * f_r) / cfg.ST_I
+    beta_dot_dyn = (f_f * c_db + f_r * cb + fx_f * s_db - fx_r * sb) / (m * vs) - r
+    # below ST_V_MIN: relax yaw rate and slip to the kinematic values (time constant DT), as in 'st'
+    low = v < cfg.ST_V_MIN
+    r_dot = jnp.where(low, (v * tan_over_L - r) / cfg.DT, r_dot_dyn)
+    beta_dot = jnp.where(low, (beta_kin - beta) / cfg.DT, beta_dot_dyn)
+    x_dot = v * jnp.cos(yaw + beta) + lr * r * jnp.sin(yaw)
+    y_dot = v * jnp.sin(yaw + beta) - lr * r * jnp.cos(yaw)
+    return jnp.array([x_dot, y_dot, r, a, r_dot, beta_dot])
+
+
+def step_st_mf(z, ue, cfg):
+    """One DT of the 'st_mf' model in ST_SUBSTEPS sub-steps (RK4 or Euler as cfg.INTEGRATOR); ue = mf_input(u)."""
+    h = cfg.DT / cfg.ST_SUBSTEPS
+    for _ in range(cfg.ST_SUBSTEPS):
+        if cfg.INTEGRATOR == "rk4":
+            k1 = dynamics_st_mf(z, ue, cfg)
+            k2 = dynamics_st_mf(z + 0.5 * h * k1, ue, cfg)
+            k3 = dynamics_st_mf(z + 0.5 * h * k2, ue, cfg)
+            k4 = dynamics_st_mf(z + h * k3, ue, cfg)
+            z = z + (h / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+        else:
+            z = z + h * dynamics_st_mf(z, ue, cfg)
+        z = z.at[3].set(jnp.clip(z[3], cfg.MIN_SPEED, cfg.MAX_SPEED))
+    return z
+
+
+def mf_small_slip(cfg):
+    """Per-unit-load cornering stiffness [1/rad] of the front and rear axle at zero slip, and the peak
+    lateral acceleration [m/s^2], of the 'st_mf' tyres at static load (for the steady-state start)."""
+    g = 9.81
+    L = cfg.ST_LF + cfg.ST_LR
+    fzw_f = 0.5 * cfg.ST_M * g * cfg.ST_LR / L
+    fzw_r = 0.5 * cfg.ST_M * g * cfg.ST_LF / L
+    kf = 1.0 + cfg.MF_EPS_F * fzw_f / cfg.MF_FZ0
+    kr = 1.0 + cfg.MF_EPS_R * fzw_r / cfg.MF_FZ0
+    c_f = cfg.MF_MU * kf * cfg.MF_B_F * cfg.MF_C_F
+    c_r = cfg.MF_MU * kr * cfg.MF_B_R * cfg.MF_C_R
+    return c_f, c_r, cfg.MF_MU * g * min(kf, kr)
+
+
+def st_mf_initial_state(x0, u0, cfg, r0=None):
+    """As st_initial_state, with the small-slip stiffness of the Magic Formula tyres. r0 (GPU branch,
+    NODE_YAW_RATE_INIT 'measured'): start from this measured yaw rate instead of the steady-state guess."""
+    g = 9.81
+    lf, lr = cfg.ST_LF, cfg.ST_LR
+    L = lf + lr
+    c_f, c_r, ay_max = mf_small_slip(cfg)
+    v, delta = x0[3], u0[1]
+    vs = jnp.maximum(v, cfg.ST_V_MIN)
+    k_us = (1.0 / c_f - 1.0 / c_r) / (L * g)
+    r_ss = v * jnp.tan(delta) / (L * (1.0 + k_us * v ** 2))
+    r_ss = jnp.clip(r_ss, -ay_max / vs, ay_max / vs)      # lateral acceleration <= the tyres' peak
+    if r0 is not None:   # NODE_YAW_RATE_INIT 'measured', as st_initial_state
+        r_ss = jnp.asarray(r0, dtype=x0.dtype)
+    beta_ss = lr * r_ss / vs - vs * r_ss / (g * c_r)
+    low = v < cfg.ST_V_MIN
+    r0 = jnp.where(low, v * jnp.tan(delta) / L, r_ss)
+    beta0 = jnp.where(low, jnp.arctan(lr * jnp.tan(delta) / L), beta_ss)
+    return jnp.concatenate([x0, jnp.stack([r0, beta0]).astype(x0.dtype)])
+
+
+def simulate_st_mf(x0, U, cfg, r0=None):
+    """simulate() for the 'st_mf' model: same inputs and output ([x, y, yaw, v] per step)."""
+    def f(z, ue):
+        z_next = step_st_mf(z, ue, cfg)
+        return z_next, z_next[:4]
+
+    _, trajectories = jax.lax.scan(f, st_mf_initial_state(x0, U[0], cfg, r0), mf_input(U, cfg))
+    return jnp.vstack((x0, trajectories))
+
+
+DYN_MODELS = ('kinematic', 'st', 'st_mf')
+
+
 def simulate(x0, U, cfg, r0=None):
     """
     Simulate one control sequence from x0
@@ -555,8 +767,10 @@ def simulate(x0, U, cfg, r0=None):
     """
     if cfg.DYN_MODEL == 'st':   # 2026-12-03: dynamic single-track model (see dynamics_st)
         return simulate_st(x0, U, cfg, r0)
+    if cfg.DYN_MODEL == 'st_mf':   # 2026-12-04: single-track model with the Magic Formula tyres
+        return simulate_st_mf(x0, U, cfg, r0)
     if cfg.DYN_MODEL != 'kinematic':
-        raise ValueError(f"DYN_MODEL must be 'kinematic' or 'st', got {cfg.DYN_MODEL!r}")
+        raise ValueError(f"DYN_MODEL must be one of {DYN_MODELS}, got {cfg.DYN_MODEL!r}")
 
     def f(x, u):
         x_next = step(x, u, cfg)
@@ -1642,11 +1856,43 @@ class MPPI(Node):
             self.config = _dc.replace(self.config, MAX_STEER=_ms, MIN_STEER=-_ms)
         if _mv > 0.0:
             self.config = _dc.replace(self.config, MAX_SPEED=_mv)
+        # DYNAMICS SWITCH (2026-12-04, RoboRacer_B_est_mf): node parameter dyn_model (launch arg dyn_model:=)
+        # 'kinematic' | 'st' (linear tyres) | 'st_mf' (Magic Formula tyres); '' = the config file's DYN_MODEL.
+        self.declare_parameter('dyn_model', '')
+        _dm = str(self.get_parameter('dyn_model').value or '').strip()
+        if _dm:
+            if _dm not in DYN_MODELS:
+                raise ValueError(f'dyn_model must be one of {DYN_MODELS} or empty, got {_dm!r}')
+            self.config = _dc.replace(self.config, DYN_MODEL=_dm)
         # CONFIG FILE: the MPPIConfig names that are plain class constants (no type annotation, so not dataclass
         # fields that replace() can set). Set last, because replace() above would drop them.
         for _k, _v in _file_cfg.items():
             if _k not in {f.name for f in _dc.fields(MPPIConfig)}:
                 object.__setattr__(self.config, _k, _v)
+        # The steering post-map corrects understeer OUTSIDE the model. The tyre models already contain it, so
+        # with 'st' / 'st_mf' it must be off (else corrected twice). Switching to 'kinematic' with dyn_model:=
+        # brings back the measured race3 table if the config file has none (= mppi_params_kinematic.yaml's).
+        _tab_now = self.night_node.get('NODE_STEER_POSTMAP_TABLE')
+        if self.config.DYN_MODEL != 'kinematic' and _tab_now:
+            self.get_logger().warn(f'DYN_MODEL {self.config.DYN_MODEL}: steering post-map table turned OFF '
+                                   f'(the tyre model includes understeer; was {_tab_now})')
+            self.night_node['NODE_STEER_POSTMAP_TABLE'] = None
+        elif self.config.DYN_MODEL == 'kinematic' and _dm and not _tab_now:
+            self.night_node['NODE_STEER_POSTMAP_TABLE'] = NODE_DEFAULTS['NODE_STEER_POSTMAP_TABLE']
+            self.get_logger().info('dyn_model kinematic: steering post-map table ON (measured race3 table)')
+        _c = self.config
+        if _c.DYN_MODEL == 'st_mf':
+            _cf, _cr, _aymax = mf_small_slip(_c)
+            _dyn_txt = (f'st_mf (Magic Formula): MF_MU {_c.MF_MU} MF_B_F {_c.MF_B_F} MF_B_R {_c.MF_B_R} '
+                        f'combined {_c.MF_COMBINED} fast {_c.MF_FAST}; peak a_y {_aymax:.2f} m/s^2, small-slip stiffness per load '
+                        f'front {_cf:.2f} rear {_cr:.2f} 1/rad')
+        elif _c.DYN_MODEL == 'st':
+            _dyn_txt = (f'st (linear tyres): ST_MU {_c.ST_MU} ST_C_SF {_c.ST_C_SF} ST_C_SR {_c.ST_C_SR} '
+                        f'sat {_c.ST_TIRE_SAT}')
+        else:
+            _dyn_txt = 'kinematic bicycle'
+        self.get_logger().info(f'DYNAMICS MODEL: {_dyn_txt} (from {"dyn_model:=" + _dm if _dm else "config file"}); '
+                               f'steering post-map {"ON" if self.night_node.get("NODE_STEER_POSTMAP_TABLE") else "off"}')
         # 2026-12-04: reject misspelled mode names instead of silently using another mode
         if self.config.OPP_COST_MODE not in ('predicted', 'static', 'kinematic'):
             raise ValueError(f"OPP_COST_MODE must be 'predicted', 'static' or 'kinematic', got {self.config.OPP_COST_MODE!r}")
@@ -1676,8 +1922,8 @@ class MPPI(Node):
             # track_reset_timeout 0.8 = the predictor's (a longer detection gap restarts the still-timer)
             self.static_state = [SimpleNamespace(track_reset_timeout=0.8, static_hold_time=_hold_t,
                                                  static_hold_radius=_hold_r) for _ in range(3)]
-        if self.config.DYN_MODEL not in ('kinematic', 'st'):
-            raise ValueError(f"DYN_MODEL must be 'kinematic' or 'st', got {self.config.DYN_MODEL!r}")
+        if self.config.DYN_MODEL not in DYN_MODELS:
+            raise ValueError(f"DYN_MODEL must be one of {DYN_MODELS}, got {self.config.DYN_MODEL!r}")
         if MPPI_GPU is None:
             raise RuntimeError('GPU copy: no GPU device found; refusing to plan 4096 rollouts on the CPU')
         self.get_logger().info(f'GPU COPY: JAX {jax.__version__}: planner on {MPPI_GPU}, everything else on {MPPI_CPU}, '
