@@ -1,27 +1,4 @@
 #!/usr/bin/env python3
-"""
-DEMO COPY of mppi_node.py for a solo lap of Levine 2nd floor on the real car (generated; edit mppi_node.py
-for the controller itself). Same two-stage sampler (search -> top-3 grouped plans -> refine -> strategy
-swap), same cost; differences:
-  - raceline CSV format detected from the file contents (semicolon raceline or comma x,y,yaw,v)
-  - ROS parameters (defaults are for the real car):
-      odom_topic     /pf/pose/odom
-      wall_map_yaml  the particle filter's levine_2nd.yaml (MUST be the map the particle filter localizes on)
-      waypoint_path  mppi_bringup/waypoints/levine_2nd_real.csv (= mpc/waypoints/levine_real_mincurv.csv, the line
-                     the MPC drove on the car, in the semicolon format the opponent detector/predictor also read)
-      pose_offset    0.27 m: the particle-filter pose is the LiDAR, this far ahead of the rear axle (sim: 0.0)
-      delay_comp     0.26 s: the state is moved forward through the commands still acting before planning (sim: 0.0)
-      min_start_speed 0.5 m/s: the motor stutters below ~0.5 m/s, so a launch is commanded at least this
-      use_opponent   false
-  - conservative first-lap params: MAX_SPEED 2.0, MIN_SPEED 0.0, TOTAL_ROLLOUTS 1000, REF_V_SCALE 0.5
-  - car fits: MAX_STEER 0.38 (wheels reach ~0.34 rad), WALL_SAMPLING_RADIUS 0.25 (the real hallway is ~1.5 m
-    wide; at 0.46 the feasibility kill rejected most rollouts that follow the raceline)
-Run on the car (particle filter on levine_2nd, car placed on the raceline):
-  python3 mppi_node_demo.py
-Run in the sim:
-  python3 mppi_node_demo.py --ros-args -p odom_topic:=/ego_racecar/odom -p pose_offset:=0.0 -p delay_comp:=0.0 \
-      -p wall_map_yaml:=<sim map yaml> -p waypoint_path:=<sim raceline>
-"""
 from dataclasses import dataclass
 from functools import partial
 from typing import final
