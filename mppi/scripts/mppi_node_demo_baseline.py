@@ -31,6 +31,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
 
+"""
+NOTE: This is a replica of the code we ran on the car for MPPI_Baseline, unfortunately we didn't push the original mppi baseline real code to github prior to us handing in the car, this is a mistake on our part but this
+code should be almost identically the actual real baseline testing code is on the car's onboard computer.
+
+"""
+
 class WallEnv(InferEnv):
     def __init__(self, map_yaml):
         sdf, origin, resolution = load_wall_distance_field(map_yaml)
