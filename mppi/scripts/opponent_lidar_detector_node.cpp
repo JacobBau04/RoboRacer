@@ -23,6 +23,28 @@
 #include "visualization_msgs/msg/marker.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 
+// TODO: on real car: maybe can use every scan (instead of skipping every other scan for throttling)
+// TODO: use more realistic velocity estimate
+
+// Summary: 
+// 1. skip every other scan
+// 2. convert lidar scan to car frame --> map frame
+// 3. points inside wall are removed (walls expanded by 0.18 m)
+// 4. Cluster points: points that are within 0.18 m of each other are together.
+// 5. filter clusters: keep only the clusters that: have 5 or more points, within 1.2 m of raceline & consistant with last detection (within 1.5m last detection, having moved less than 12 m/s, longest dimension is between 0.08m and 0.9m)
+// 6. center correction (moves cluster to estimated center of car (from the detected side of the car)
+// 7. clusters are scored and picked (dist to raceline, jump from last detection, dist away from our car)
+// 8. Publish the position, velocity, & heading (in map cartesian frame)
+      // heading is from closes point on our raceline's heading
+      // velocity = (this_p - last_p) / delta_t), not smoothed
+      // published at 20 hz max
+      // only published if 
+
+
+
+
+
+
 namespace
 {
 

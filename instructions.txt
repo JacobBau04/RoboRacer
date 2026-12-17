@@ -1,0 +1,19 @@
+FOR SIM 
+
+# Terminal 1: sim, ego + 3 opponents
+source ~/roboracer_ws/setup_b.sh
+ros2 launch f1tenth_gym_ros gym_bridge_launch.py \
+  config:=$HOME/roboracer_ws/src/RoboRacer_B/mppi/config/sim_race3.yaml num_agents:=4
+
+# Terminal 2: MPPI
+source ~/roboracer_ws/setup_b.sh
+ros2 launch mppi sim_race3_launch.py
+
+# Terminal 3: drive the 3 opponents
+source ~/roboracer_ws/setup_b.sh
+CSV=~/roboracer_ws/src/RoboRacer_B/mppi_bringup/waypoints/race3/race3_raceline.csv
+DRV=~/roboracer_ws/src/RoboRacer_B/mppi/tools/opp_driver.py
+python3 $DRV --speed 1.5 --csv $CSV --ns /opp_racecar  --drive /opp_drive  &
+python3 $DRV --speed 1.5 --csv $CSV --ns /opp_racecar2 --drive /opp_drive2 &
+python3 $DRV --speed 1.5 --csv $CSV --ns /opp_racecar3 --drive /opp_drive3 &
+wait

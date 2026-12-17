@@ -1,0 +1,39 @@
+# min_curv_raceline parameters. Units are SI (m, s, rad).
+# This file is copied into install/ at build time: re-run colcon build after editing it,
+# or point at this source copy directly with  --params <path to this file>.
+
+track_csv: ~/sim_ws/src/f1tenth_gym_ros/maps/Spielberg_centerline.csv
+output_dir: ~/sim_ws/src/min_curv_raceline/racelines
+# output_dir: ~/sim_ws/src/min_curv_raceline_spielburg/racelines
+
+output_name: spielberg_curv        # writes <output_dir>/full_racelines/<name>_raceline.csv (TUM style)
+                           # and <waypoints_dir>/<name>.csv (Lab 7 MPC, overwrites a same-named file)
+waypoints_dir: ~/sim_ws/src/ese-6150-lab-7-model-predictive-control-group-12/mpc/waypoints
+# Map the sim drives on (f1tenth_gym_ros/config/sim.yaml map_path). Wall clearance is measured
+# on it in every direction. Leave empty to use only the centerline CSV's widths (old behavior).
+map_yaml: ~/sim_ws/src/f1tenth_gym_ros/maps/Spielberg.yaml
+# map_yaml: ~/sim_ws/src/f1tenth_gym_ros/maps/Spielberg.yaml
+
+
+vehicle:                   # defaults = f1tenth_gym F1TENTH_VEHICLE_PARAMETERS
+  width: 0.31              # m
+  wheelbase: 0.3302        # m, lf + lr
+  max_steer: 0.4189        # rad -> kappa_max = tan(max_steer) / wheelbase
+  safety_margin: 0.25      # m, kept clear of each wall (on top of half the car width)
+
+limits:
+  mu: 0.9               # friction coefficient -> a_y_max = mu * g
+  g: 9.81                  # m/s^2
+  a_x_max: 9.5            # m/s^2, max forward acceleration
+  a_brake_max: 9.5        # m/s^2, max braking (positive number)
+  v_max: 20.0              # m/s
+
+discretization:
+  ds_opt: 0.5              # m, point spacing for the QP (QP is dense N x N, keep N ~ a few hundred)
+  ds_out: 0.1              # m, point spacing of the output raceline
+  smoothing_sigma: 0.15    # m, how far smoothing may move the input centerline (RMS)
+
+optimizer:
+  max_iters: 10
+  tol: 0.005               # m, stop when max |alpha_new - alpha_old| < tol
+  clearance_repairs: 5     # map only: re-solves allowed to fix spots between points that are too close
