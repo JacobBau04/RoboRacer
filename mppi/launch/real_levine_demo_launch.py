@@ -63,7 +63,7 @@ def generate_launch_description():
     # mppi_node_demo.py defaults are for this car: /pf/pose/odom, levine_2nd map, levine_2nd_real.csv,
     # pose_offset 0.27, delay_comp 0.26, opponent_timeout 0.5
     demo = ExecuteProcess(
-        cmd=['python3', os.path.join(SCRIPTS, 'mppi_node_demo.py'), '--ros-args',
+        cmd=['python3', os.path.join(SCRIPTS, 'mppi_node_demo_strategic.py'), '--ros-args',
              '-p', ['use_opponent:=', obstacles]],
         output='screen')
 
