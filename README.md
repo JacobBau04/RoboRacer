@@ -29,7 +29,7 @@ tuned from its own measured limits, and the recording and analysis tools used to
 
 
 
-### What we built for the final race, and since
+### What we built after checkpoint 2
 
 At checkpoint 2 the car ran a linear MPC on the Jetson's CPU and a particle filter alone. Since then we replaced or
 added:
@@ -46,8 +46,8 @@ added:
 - **State estimator with learned dynamics.** An EKF predicts the car's motion from the drive commands, with tire
   parameters fitted to our car. A small neural network corrects what that physics misses (the residual dynamics), and a
   particle filter places the car on the map from LiDAR scans. On held-out race-day logs, the heading error 200 ms ahead
-  in corners is **1.15°, against 5.06°** for the simpler EKF we started from, and the speed error 60 ms ahead is
-  24.6 mm/s against 80.9 ([details](#state-estimator-ekf-with-fitted-tires-and-a-residual-dynamics-network)).
+  in corners is **1.15°, against 5.06°** for the simpler EKF that was its stepping stone, and the speed error 60 ms
+  ahead is 24.6 mm/s against 80.9 ([details](#state-estimator-ekf-with-fitted-tires-and-a-residual-dynamics-network)).
 - **Opponent perception.** A C++ LiDAR detector tracks up to three cars, a predictor extends their paths, and MPPI
   keeps a bubble around each prediction.
 - **Racelines built from measured limits.** A minimum-curvature [raceline optimizer](#raceline-optimizer) fast
@@ -393,8 +393,9 @@ measured change per run. A faster minimum-time optimizer is in [What to work on 
 ## State estimator: EKF with fitted tires and a residual dynamics network
 
 The car's position, heading and speed come from three parts: an EKF with fitted tire parameters, a residual dynamics
-neural network that corrects the EKF's prediction, and a particle filter that matches LiDAR scans to the map. In the
-code this estimator is called `1C`. A simpler EKF, `1A`, was the step before it.
+neural network that corrects the EKF's prediction, and a particle filter that matches LiDAR scans to the map. This is
+the state estimator in our current racing stack, called `1C` in the code. A simpler EKF, `1A`, was the stepping stone to
+it.
 
 **Why 1A was not enough.** 1A's EKF assumes constant acceleration and constant yaw rate, and ignores the commands we
 send. Between two 20 ms sensor readings that hardly matters. But the estimator often has to predict further ahead:
@@ -437,7 +438,7 @@ made on 23 development runs. Four-fold cross-validation by run on the developmen
   the next command, which a live filter cannot know. Training from the filter's own states, with the last command
   held, fixed it. The earlier open-loop study in [residual_dynamics/](residual_dynamics/) (−45 to −55 %) was flattered
   the same way; the in-filter numbers here replace it.
-- **The gain is not just tuning.** 1A's wheel-speed noise setting on the car was about 10× the real noise, and
+- **The gain is not just tuning.** 1A's original wheel-speed noise setting was about 10× the real noise, and
   correcting it halves 1A's speed error (second row). The new estimator still beats the retuned 1A on every column.
 
 **Status.**
@@ -707,9 +708,9 @@ ros2 launch mppi race3_real_debug_launch.py map:=race3_final \
   note:="what this run tests"
 ```
 
-Before the first drive with this estimator, go through the checks in
-[state_estimation/README.md](state_estimation/README.md#estimator-1c-ekf1c). Once it laps cleanly at 3 m/s, the 5 m/s
-line is `race3_final_s36_m40_mu32_v50_b20.csv` with `v_max:=5.0`.
+Before driving a new setup, go through the checks in
+[state_estimation/README.md](state_estimation/README.md#estimator-1c-ekf1c). Once the car laps cleanly at 3 m/s, the
+5 m/s line is `race3_final_s36_m40_mu32_v50_b20.csv` with `v_max:=5.0`.
 
 Hold LB for autonomy; let go or press RB to take over. Start slow (`v_max:=3` with the `..._mu35.csv` raceline) on a new
 track. If the car is handed back after a hit or a pose jump, set `/initialpose` again first.
@@ -755,7 +756,7 @@ Most-used switches:
 
 | Setting | Where | Values |
 |---|---|---|
-| `estimator` | config file or launch | `1C` (current: EKF with fitted tires, residual dynamics network and particle filter), `1A` (the earlier EKF; the default in the race config) or `pf` (particle filter alone). Give the same value to both launches |
+| `estimator` | config file or launch | `1C` (current: EKF with fitted tires, residual dynamics network and particle filter), `1A` (the earlier EKF; the config files still select it, so pass `estimator:=1C`) or `pf` (particle filter alone). Give the same value to both launches |
 | `delay_comp` | config file (top level) | 0.17 s on the GPU car config |
 | `DYN_MODEL` / `dyn_model:=` | config / launch | `kinematic`, `st` (raced), `st_mf` (not driven yet) |
 | `T`, `NODE_MIN_PERIOD_S` | config | 4096 rollouts; 0.075 s minimum period |
