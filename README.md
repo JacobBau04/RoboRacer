@@ -13,16 +13,26 @@ and analysis tools used to tune all of it on the real car.
   <img src="media/car_hero.jpg" alt="Our 1/10-scale RoboRacer car: SICK LiDAR at the front, Jetson Orin Nano in the middle" width="640">
 </p>
 
-**The final race.** Our car has the green tail. The two overtakes play here as short loops; click any of them for
-the full video with sound.
+**The final race.** Our car has the green tail.
 
-<table>
-  <tr>
-    <td align="center"><a href="media/final_race_overtake_1.mp4"><img src="media/final_race_overtake_1.gif" width="200" alt="Final race, overtake 1 (loop)"></a><br><b>Overtake 1</b><br>full clip: 20 s</td>
-    <td align="center"><a href="media/final_race_overtake_2.mp4"><img src="media/final_race_overtake_2.gif" width="200" alt="Final race, overtake 2 (loop)"></a><br><b>Overtake 2</b><br>full clip: 22 s</td>
-    <td align="center"><a href="media/final_race.mp4"><img src="media/final_race.jpg" width="200" alt="Final race, starting grid"></a><br><b>Full race</b><br>4 min</td>
-  </tr>
-</table>
+**Overtake 1**
+
+
+
+
+
+
+https://github.com/user-attachments/assets/b7aa3d28-5bcc-4d9b-a3b0-176b68f3ea15
+
+
+
+
+**Overtake 2**
+
+https://github.com/user-attachments/assets/59d8f59e-bffb-41ec-837a-2a9ecf9d31a9
+
+
+**Full race** (4 min)
 
 ### What we built for the final race
 
