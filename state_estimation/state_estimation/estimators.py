@@ -3,7 +3,7 @@
 THE SWITCH (RoboRacer_B_est, 2026-12-04): the top-level key `estimator` in the MPPI config file
 (mppi/config/mppi_params.yaml, or whatever file you pass with config:=):
 
-    estimator: pf     # pf | 1A
+    estimator: pf     # pf | 1A | 1C
 
 Both launch files read it, so the localization and MPPI always agree. A missing key means 'pf' (the solo particle
 filter, today's behaviour). `estimator:=<name>` on the command line wins over the file, for one run.
@@ -65,8 +65,9 @@ def load(name):
 
 # ---------------------------------------------------------------- is the matching localization running?
 
-POSE_TOPICS = {'/state_estimate': '1A/1B chain (estimation_launch.py estimator 1A or 1B)',
+POSE_TOPICS = {'/state_estimate': '1A/1B/1C chain (estimation_launch.py estimator 1A, 1B or 1C)',
                '/pf/pose/odom': 'particle filter'}
+EKF1C_TOPIC = '/ekf1c/odometry'        # only the 1C chain publishes it: tells 1C from 1A/1B (same pose settings)
 
 
 def running_localization(timeout=5.0, settle=1.5):
@@ -83,7 +84,7 @@ def running_localization(timeout=5.0, settle=1.5):
                                  start_parameter_services=False)
         t_end, seen_at = time.monotonic() + timeout, None
         while True:
-            counts = {t: node.count_publishers(t) for t in POSE_TOPICS}
+            counts = {t: node.count_publishers(t) for t in (*POSE_TOPICS, EKF1C_TOPIC)}
             now = time.monotonic()
             if any(counts.values()) and seen_at is None:
                 seen_at = now
@@ -106,8 +107,16 @@ def check_running(est, timeout=5.0):
     if want == '/state_estimate' and not chain:
         what = 'the particle filter alone (estimator pf)' if pf else 'no localization at all'
         raise RuntimeError(f"estimator {est['name']}: MPPI needs /state_estimate, but {what} is running. {fix}")
+    if want == '/state_estimate':
+        # 1A/1B and 1C share MPPI's pose settings, so a mix-up would drive fine but be recorded under the wrong name
+        c1 = counts.get(EKF1C_TOPIC, 0) > 0
+        if est['name'] == '1C' and not c1:
+            raise RuntimeError(f"estimator 1C: the running chain has no ekf1c ({EKF1C_TOPIC} has no publisher), so it "
+                               f"is 1A or 1B. {fix}")
+        if est['name'] != '1C' and c1:
+            raise RuntimeError(f"estimator {est['name']}: the running chain is 1C ({EKF1C_TOPIC} has a publisher). {fix}")
     if want == '/pf/pose/odom' and chain:
-        raise RuntimeError(f"estimator pf: the running localization is the 1A/1B chain (/state_estimate has a "
+        raise RuntimeError(f"estimator pf: the running localization is the 1A/1B/1C chain (/state_estimate has a "
                            f"publisher), so MPPI would drive on the wrong pose settings. {fix}")
     if want == '/pf/pose/odom' and not pf:
         raise RuntimeError(f"estimator pf: no /pf/pose/odom publisher, the particle filter is not running. {fix}")

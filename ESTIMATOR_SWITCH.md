@@ -9,12 +9,13 @@ the uncommitted working-tree edits, without `data/`). `state_estimation/`, `stat
 
 One line in the MPPI config file, `mppi/config/mppi_params.yaml` (also in `mppi_params_kinematic.yaml`):
 
-    estimator: pf     # pf | 1A
+    estimator: pf     # pf | 1A | 1C
 
 | estimator | localization (estimation_launch.py) | MPPI pose | pose_offset | delay_comp | detector laser_x_offset |
 |---|---|---|---|---|---|
 | `pf` | particle filter alone, odom mode on raw `/odom` (`particle_filter/config/localize.yaml`, publish_tf false) | `/pf/pose/odom` (LiDAR) | 0.27 | 0.20 | 0.0 |
 | `1A` | sensor_prep -> EKF ekf1 (wheel speed + gyro) -> particle filter (scan mode) -> state_assembler | `/state_estimate` (rear axle, predicted to now, 25 Hz) | 0.0 | 0.14 | 0.27 |
+| `1C` (2026-12-17) | as 1A with ekf1 replaced by ekf1c (wheel speed + gyro + the commands the car received, fitted speed loop and tyre model, residual network; [state_estimation/README.md](state_estimation/README.md#estimator-1c-ekf1c)) | `/state_estimate` | 0.0 | 0.14 | 0.27 |
 
 - Both launch files read the line: `state_estimation estimation_launch.py` (starts the localization) and
   `mppi race3_real(_debug)_launch.py` (sets the four values). The values live in
@@ -24,8 +25,9 @@ One line in the MPPI config file, `mppi/config/mppi_params.yaml` (also in `mppi_
 - `config:=<file>`: give the same file to both launches.
 - Safety check: before starting anything, the race launch looks at the ROS graph. If the running localization is the
   other estimator (or none), it stops with an error that says what to do. `check_estimator:=false` skips it.
-- A missing `estimator:` key means `pf`. `1B` is selectable (as on the branch) but has never driven; `1C`/`2A`
-  stop with a message (1C still has no live node).
+- A missing `estimator:` key means `pf`. `1B` is selectable (as on the branch) but has never driven; `2A` stops
+  with a message. `1C` has a live node since 2026-12-17 (not driven yet); the race launch's check also tells a 1C
+  chain from a 1A/1B one (`/ekf1c/odometry`), since their MPPI settings are the same.
 - `pf` runs the branch's particle filter fork, not `particle_filter_notf` (both are package `particle_filter`, only
   one can be built). Same filter and the same localize.yaml values, plus the fork's fixes (heading wrap-around in the
   motion step, NaN ranges, map-server retry), frame `map` instead of `/map`. A replay on 11-19 matched the car's

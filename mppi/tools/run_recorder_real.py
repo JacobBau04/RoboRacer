@@ -20,15 +20,17 @@ sim, plus car_summary.txt and car.png.
     added         /odom              VESC wheel speed                        -> raw 'wheel'
                   /sensors/core      battery, motor and input current, ERPM,
                                      VESC fault code                         -> raw 'vesc'
-                  /ackermann_drive   what the mux sent to the VESC           -> raw 'cmd_out'
+                  /ackermann_cmd     what the mux sent to the VESC           -> raw 'cmd_out'
+                                     (2026-12-17: was /ackermann_drive, which has no publisher on the
+                                     car: cmd_out was empty in every 12-06 run. Both are recorded now)
                   /teleop            joystick commands (operator took over)  -> raw 'teleop'
                   /sensors/imu/raw   yaw rate                                -> raw 'imu'
                   /initialpose       particle filter re-initialized          -> raw 'initialpose'
                   /joy /scan /map /tf /tf_static: kept in the bag only, for replay in
                                      Foxglove or re-running the detector offline
     --keep-bag    defaults to true: a real run can't be repeated (the 15 Hz SICK scan is small)
-    estimator     RoboRacer_B_est (2026-12-04): --estimator=pf|1A|1B (the launch passes it; saved in
-                  meta.json). In 1A/1B the run is scored on /state_estimate (already the rear axle) ->
+    estimator     RoboRacer_B_est (2026-12-04): --estimator=pf|1A|1B|1C (the launch passes it; saved in
+                  meta.json). In 1A/1B/1C the run is scored on /state_estimate (already the rear axle) ->
                   raw 'odom' and 'est'; /pf/pose/odom (the chain's scan-mode particle filter) stays in
                   'pf'. The 1A topics (/state_estimate, /ekf1/odometry, /prep/*, ...) are always in
                   the topic list; they are simply absent from pf runs.
@@ -60,20 +62,22 @@ N = rr.N_SLOTS
 
 EST_POSE = '/state_estimate'   # 1A/1B: rear axle, frame 'map', predicted to now
 ESTIMATOR = 'pf'               # set from --estimator=... in main()
-CAR_TOPICS = [PF_POSE, EST_POSE, '/odom', '/sensors/core', '/ackermann_drive', '/teleop',
+CAR_TOPICS = [PF_POSE, EST_POSE, '/odom', '/sensors/core', '/ackermann_cmd', '/ackermann_drive', '/teleop',
               '/sensors/imu/raw', '/initialpose']
 REPLAY_ONLY = ['/joy', '/scan', '/map', '/tf', '/tf_static']
 SHARED = ['/drive', '/mppi/stats', '/mppi/config', '/mppi/selected_path', '/rosout',
           '/opponent/detection_debug']
 EST_TOPICS = ['/state_estimate/latency', '/ekf1/odometry', '/prep/wheel_twist', '/prep/imu',
-              '/shadow_ekf1/odometry']   # 1A/1B chain, for offline comparison; absent in pf runs
+              '/shadow_ekf1/odometry',
+              '/ekf1c/odometry', '/ekf1c/diagnostics', '/ekf1c/state']   # 1A/1B/1C chain, for offline
+                                                                         # comparison; absent in pf runs
 TOPICS = (SHARED + CAR_TOPICS + REPLAY_ONLY + EST_TOPICS
           + [f'/opponents/detection_odom_{i}' for i in range(N)]
           + [f'/opponents/predicted_path_{i}' for i in range(N)]
           + [f'/opponents/odom_{i}' for i in range(N)])
 # columns of the car arrays in raw.npz (time first, seconds since the first /drive)
 CAR_COLS = {'pf': ('t', 'x', 'y', 'yaw', 'v', 'std_x', 'std_y', 'std_yaw'),   # LiDAR pose
-            'est': ('t', 'x', 'y', 'yaw', 'v'),                                 # 1A/1B rear axle
+            'est': ('t', 'x', 'y', 'yaw', 'v'),                                 # 1A/1B/1C rear axle
             'wheel': ('t', 'v'),
             'vesc': ('t', 'voltage', 'current_motor', 'current_input', 'duty', 'erpm', 'fault'),
             'cmd_out': ('t', 'speed', 'steer'),
@@ -169,8 +173,8 @@ def read_car_topics(bag_dir, estimator='pf'):
             s = msg.state
             rows['vesc'].append((t, s.voltage_input, s.current_motor, s.current_input,
                                  s.duty_cycle, s.speed, s.fault_code))
-        elif topic in ('/ackermann_drive', '/teleop'):
-            rows['cmd_out' if topic == '/ackermann_drive' else 'teleop'].append(
+        elif topic in ('/ackermann_cmd', '/ackermann_drive', '/teleop'):
+            rows['teleop' if topic == '/teleop' else 'cmd_out'].append(
                 (t, msg.drive.speed, msg.drive.steering_angle))
         elif topic == '/sensors/imu/raw':
             rows['imu'].append((t, msg.angular_velocity.z))
@@ -186,8 +190,8 @@ def read_car_topics(bag_dir, estimator='pf'):
     # raw 'odom' as run_analysis.py expects it (t, x, y, yaw, vx, vy at the rear axle, like the
     # sim's /ego_racecar/odom): the particle filter pose is the LiDAR, LIDAR_X ahead
     pf, est = out['pf'], out['est']
-    if estimator in ('1A', '1B'):
-        # 1A/1B: MPPI drove on /state_estimate, which already is the rear axle
+    if estimator in ('1A', '1B', '1C'):
+        # 1A/1B/1C: MPPI drove on /state_estimate, which already is the rear axle
         out['odom'] = np.column_stack([est[:, :5], np.zeros(len(est))])
         if not len(est):
             print(f'[run_recorder_real] estimator {estimator} but no {EST_POSE} in the recording: is '
@@ -242,7 +246,7 @@ def car_summary(run_dir):
     par = (meta.get('mppi') or {}).get('parameters', {})
     det = (meta.get('node_params') or {}).get('/opponent_lidar_detector', {})
     estimator = meta.get('estimator', 'pf')
-    chain = estimator in ('1A', '1B')
+    chain = estimator in ('1A', '1B', '1C')
     want_offset, want_laser = (0.0, LIDAR_X) if chain else (LIDAR_X, 0.0)
     wall_map = Path(par.get('wall_map_yaml', '')).stem
     L.append(f"config: estimator {estimator}, particle filter map '{car.get('pf_map')}', MPPI wall map '{wall_map}', "
@@ -388,7 +392,7 @@ def plot(run_dir, g, teleop_spans, low_v):
     drive, out, wheel, pf, vesc = g['drive'], g['cmd_out'], g['wheel'], g['pf'], g['vesc']
     fig, ax = plt.subplots(4, 1, figsize=(13, 11), sharex=True)
     ax[0].plot(drive[:, 0], drive[:, 1], lw=1, label='MPPI /drive')
-    ax[0].plot(out[:, 0], out[:, 1], lw=1, ls='--', label='to VESC /ackermann_drive')
+    ax[0].plot(out[:, 0], out[:, 1], lw=1, ls='--', label='to VESC /ackermann_cmd')
     ax[0].plot(wheel[:, 0], wheel[:, 1], lw=1, label='wheel /odom')
     ax[0].plot(pf[:, 0], pf[:, 4], lw=1, alpha=0.7, label='particle filter')
     ax[0].set_ylabel('speed [m/s]')

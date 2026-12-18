@@ -1,0 +1,6 @@
+network from results/nn/M6-st_all_s0.npz (the study folder; in the repo the check loads state_estimation/config/ekf1c_residual.json)
+1C + NN + tyre   exact (2 sub-steps)  max |diff|: v 5.95e-14 m/s, r 5.76e-13 rad/s, psi 2.52e-14 rad, x 1.35e-13 m  (215747 events, 731 us/event)
+1C + NN + tyre   live (h_max 10 ms)   max |diff|: v 4.51e-03 m/s, r 2.04e-01 rad/s, psi 5.01e-03 rad, x 1.90e-02 m  (215747 events, 433 us/event)
+1C + tyre        exact (2 sub-steps)  max |diff|: v 1.03e-13 m/s, r 1.34e-11 rad/s, psi 3.96e-13 rad, x 1.41e-12 m  (215747 events, 206 us/event)
+1C + tyre        live (h_max 10 ms)   max |diff|: v 1.27e-02 m/s, r 2.22e-01 rad/s, psi 5.47e-03 rad, x 1.73e-02 m  (215747 events, 212 us/event)
+golden synthetic case: max |Filter1C - jf.py| = 1.07e-13

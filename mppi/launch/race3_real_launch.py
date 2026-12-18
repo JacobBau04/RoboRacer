@@ -26,6 +26,7 @@ same file estimation_launch.py reads). It sets the pose topic, pose_offset, dela
 detector's laser_x_offset (state_estimation/config/estimators/<name>.yaml, 'mppi' section):
     pf : /pf/pose/odom (LiDAR),         pose_offset 0.27, delay_comp 0.20, laser_x_offset 0.0
     1A : /state_estimate (rear axle),   pose_offset 0.0,  delay_comp 0.14, laser_x_offset 0.27
+    1C : as 1A (same /state_estimate; ekf1c instead of robot_localization's ekf1, see state_estimation/README.md)
 Before starting anything it checks the ROS graph: if the running localization is the other
 estimator (or none), the launch stops with an error. check_estimator:=false skips the check.
 
@@ -96,7 +97,7 @@ def generate_launch_description():
                                             description='add this many seconds to LiDAR beam times')
     estimator_arg = DeclareLaunchArgument(
         'estimator', default_value='',
-        description="pf | 1A | 1B; '' = the 'estimator' key of the config file (default pf)")
+        description="pf | 1A | 1B | 1C; '' = the 'estimator' key of the config file (default pf)")
     check_arg = DeclareLaunchArgument(
         'check_estimator', default_value='true',
         description='true: stop unless the running localization matches the estimator')

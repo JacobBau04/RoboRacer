@@ -1,0 +1,60 @@
+# ekf1c (estimator 1C): EKF with the commands, the fitted speed loop, the fitted tyre model and a residual network.
+# Every number below was fitted or tuned on the 23 development runs of 2026-12-06 and checked on 3 locked test runs
+# (system_id/estimator_1c_2026-12-17/README.md). The model is in state_estimation/model_1c.py.
+ekf1c:
+  ros__parameters:
+    wheel_topic: /prep/wheel_twist
+    gyro_topic: /prep/imu          # sensor_prep's calibrated gyro (keep the car still ~2 s at start-up)
+    cmd_topic: /ackermann_cmd      # the mux output = what the VESC was told (MPPI while LB is held, joystick, or nothing)
+    battery_topic: /sensors/core
+    odom_frame: odom
+    base_frame: base_link
+
+    # ---- speed loop (model M6): dv/dt = z + b, dz/dt = (clip(ku (u - v)) - z) / ta; fit on all development runs
+    ku: 5.143693612205222          # [1/s]
+    ta: 0.08720813281462311        # [s]
+    td_speed: 0.0                  # [s] the fit found no delay (2e-13 s)
+    a_max: 4.7                     # [m/s^2] measured limits, cap ku (u - v): never reached in the race-day data
+    a_brake: 4.5                   # [m/s^2] (|ku (u - v)| < 3.6), but a joystick takeover asks for up to 26
+    # ---- single-track tyre model ('st' = mppi_node.dynamics_st), refit on the development runs
+    # (4 cross-validation folds: C_SF 9.24-9.64, C_SR 31.0-35.3, I 0.109-0.113, td_steer 0.087-0.088. The team's
+    #  12-06 MPPI values C_SF 8, C_SR 25, I 0.12, td 0.08 predicted heading 3 % worse.)
+    C_SF: 9.337159257924945        # front cornering stiffness (per rad, x MU Fz)
+    C_SR: 32.375157088836986       # rear cornering stiffness
+    I: 0.11162483444300172         # [kg m^2] yaw inertia
+    td_steer: 0.08705511029595929  # [s] steering command -> wheel angle
+    d0: 0.010995448522553752       # [rad] steering trim added to the command
+    L: 0.324                       # [m] measured
+    M: 3.74                        # [kg], LF, LR, H, MU: mppi_params.yaml values (not measured)
+    LF: 0.155
+    LR: 0.169
+    H: 0.074
+    MU: 0.45
+    V_MIN: 1.0                     # below this speed the yaw model is the kinematic bicycle (as mppi_node)
+    kin_tau: 0.1
+
+    # ---- residual network: config/ekf1c_residual.json ('' = the installed one); false = physics only ("1C + tyre")
+    use_residual: true
+    residual_file: ''
+
+    # ---- noise: maximum likelihood on the development runs (std for sigma_*, variance per second for q_*)
+    sigma_v: 0.00025               # wheel speed: the filter treats it as nearly exact (grid floor)
+    sigma_w: 0.05                  # gyro [rad/s]
+    q_v: 0.01
+    q_z: 0.01
+    q_b: 0.1
+    q_r: 0.3
+    q_beta: 0.001
+    q_pose: 1.0e-6
+    q_r_fallback: 1.0              # yaw-rate process noise without commands (1A's tuned value)
+
+    # ---- timing
+    sub: 2                         # Euler sub-steps per interval between measurements (as tuned) ...
+    h_max: 0.01                    # ... but never longer than this [s] (the tyre model is stiff near 1 m/s)
+    cmd_timeout: 1.0               # [s] no command for this long: the car is not following one (VESC holds ~1 s)
+    late_tolerance: 0.03           # [s] a measurement this much older than the filter is applied at the filter time
+    reset_gap: 1.0                 # [s] longer sensor gap: speed and yaw rate restart from the sensors, pose kept
+    dropout_after: 0.1             # [s] no wheel speed or gyro for this long: predict on the model and keep publishing
+    max_dropout: 1.0               # [s] ... until this long, then stop publishing
+    publish_diagnostics: true      # /ekf1c/diagnostics (every update)
+    publish_state: true            # /ekf1c/state (every wheel update)

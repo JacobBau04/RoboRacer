@@ -17,7 +17,10 @@ Replaces `ros2 launch particle_filter localize_launch.py` (which still works = `
   1A    sensor_prep -> robot_localization EKF (ekf1) -> particle filter (scan mode) -> state_assembler
         -> /state_estimate (rear axle, predicted to now, 25 Hz). Driven with the MPC on Levine 2026-11-18/19.
   1B    as 1A, the assembler predicts with the shadow EKF instead of ekf1 (never driven)
-  1C, 2A  not on the car yet (stops with a message)
+  1C    as 1A with ekf1 replaced by ekf1c: an EKF that also uses the commands the car received (/ackermann_cmd), with
+        the fitted speed loop, tyre model and residual network (config/ekf1c.yaml). Feeds the particle filter and the
+        assembler (config/estimators/1C.yaml pf_odometry_topic: /ekf1/odometry keeps 1A's prior). Not driven yet
+  2A    not on the car yet (stops with a message)
 
 Arguments: estimator ('' = from the config file), config, initial_pose ('[0.0]' = global init; else [x, y, theta]
 of the LASER in map; RViz/Foxglove /initialpose also works), shadow (1A: also run the 1B shadow EKF, logged only;
@@ -79,14 +82,19 @@ def _setup(context):
                                 parameters=[{'state_topic': '/pf/pose/odom', 'pose_to_base_x': -0.27}, sim]))
         return actions
 
-    # 1A / 1B
+    # 1A / 1B / 1C
+    pf_odom = est.get('pf_odometry_topic', '/ekf1/odometry')
+    actions.append(Node(package='state_estimation', executable='sensor_prep', name='sensor_prep', output='screen',
+                        additional_env=ENV, parameters=[cfg('prep.yaml'), sim]))
+    if '/ekf1/odometry' in (pf_odom, est['assembler_ekf_topic']):     # 1A, 1B; 1C only if the PF keeps 1A's prior
+        actions.append(Node(package='robot_localization', executable='ekf_node', name='ekf1', output='screen',
+                            parameters=[cfg('ekf1.yaml'), sim], remappings=[('odometry/filtered', '/ekf1/odometry')]))
+    if est['name'] == '1C':
+        actions.append(Node(package='state_estimation', executable='ekf1c', name='ekf1c', output='screen',
+                            additional_env=ENV, parameters=[cfg('ekf1c.yaml'), sim]))
     actions += [
-        Node(package='state_estimation', executable='sensor_prep', name='sensor_prep', output='screen',
-             additional_env=ENV, parameters=[cfg('prep.yaml'), sim]),
-        Node(package='robot_localization', executable='ekf_node', name='ekf1', output='screen',
-             parameters=[cfg('ekf1.yaml'), sim], remappings=[('odometry/filtered', '/ekf1/odometry')]),
         Node(package='particle_filter', executable='particle_filter', name='particle_filter', output='screen',
-             additional_env=ENV, parameters=[cfg('pf.yaml'), {'initial_pose': init}, sim]),
+             additional_env=ENV, parameters=[cfg('pf.yaml'), {'initial_pose': init, 'odometry_topic': pf_odom}, sim]),
         Node(package='state_estimation', executable='state_assembler', name='state_assembler', output='screen',
              additional_env=ENV, parameters=[cfg('assembler.yaml'), {'ekf_topic': est['assembler_ekf_topic']}, sim]),
     ]
@@ -101,7 +109,7 @@ def _setup(context):
 
 def generate_launch_description():
     args = [
-        ('estimator', '', "pf | 1A | 1B ('' = the 'estimator' key of the config file)"),
+        ('estimator', '', "pf | 1A | 1B | 1C ('' = the 'estimator' key of the config file)"),
         ('config', '', "MPPI config file holding the 'estimator' key ('' = mppi/config/mppi_params.yaml)"),
         ('initial_pose', '[0.0]', "[x, y, theta] of the LASER in map; '[0.0]' = global init"),
         ('shadow', 'false', '1A: also run the 1B shadow EKF for comparison (logged, not used)'),
