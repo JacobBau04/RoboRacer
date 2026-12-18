@@ -9,7 +9,19 @@ the car's Jetson GPU**. Around it are a switchable state estimator (EKF + partic
 and prediction, a minimum-curvature raceline optimizer, a car tuned from its own measured limits, and the recording
 and analysis tools used to tune all of it on the real car.
 
-<!-- TODO: add a photo or short video of the car here, e.g. ![car](figures/car.jpg) -->
+<p align="center">
+  <img src="media/car_hero.jpg" alt="Our 1/10-scale RoboRacer car: SICK LiDAR at the front, Jetson Orin Nano in the middle" width="640">
+</p>
+
+**The final race.** Our car has the green tail. Click a picture to open the video.
+
+<table>
+  <tr>
+    <td align="center"><a href="media/final_race_overtake_1.mp4"><img src="media/final_race_overtake_1.jpg" width="200" alt="Final race, overtake 1"></a><br><b>Overtake 1</b> (20 s)</td>
+    <td align="center"><a href="media/final_race_overtake_2.mp4"><img src="media/final_race_overtake_2.jpg" width="200" alt="Final race, overtake 2"></a><br><b>Overtake 2</b> (22 s)</td>
+    <td align="center"><a href="media/final_race.mp4"><img src="media/final_race.jpg" width="200" alt="Final race, starting grid"></a><br><b>Full race</b> (4 min)</td>
+  </tr>
+</table>
 
 ### What we built for the final race
 
@@ -244,6 +256,11 @@ flowchart LR
 | Motor controller | VESC 6 MK6, firmware 6.06; drives the 3500 kV sensorless motor and the steering servo; its IMU gives the gyro |
 | Battery | 3S LiPo |
 | Software | Ubuntu, ROS 2 Jazzy, Python 3.12, JAX 0.7.2 with the CUDA 13 plugin |
+
+<p align="center">
+  <img src="media/car_top_down.jpg" alt="The car from above, front at the left: SICK LiDAR at the front, Jetson Orin Nano with its fan in the middle" width="560">
+  <br><em>From above, front at the left: the SICK LiDAR at the front and the Jetson Orin Nano in the middle.</em>
+</p>
 
 ### Changes to the car
 
@@ -752,6 +769,7 @@ Raceline file names encode the optimizer settings: `race3_final_s36_m40_mu32_v50
 | `raceline_UI_f1tenth/` | Raceline Studio: web raceline editor that can push a line live to a running node |
 | `mppi_debug/`, `side_patches/` | debugging tools and small patches |
 | `figures/` | figures used in the docs |
+| `media/` | photos of the car and videos of the final race |
 | `docs/` | plans and the original course lab handout |
 
 More documentation:
