@@ -115,18 +115,8 @@ the timing rows are certain to come from the GPU. Details: [mppi/GPU_README.md](
 
 <p align="center">
   <img src="figures/track_and_laps.png" alt="Left: map of the final-race track with its corners named and the raceline colored by planned speed. Right: best lap falling from 24.6 s to 19.84 s as top speed was raised from 3.0 to 5.2 m/s" width="900">
-  <br><em>The final-race track with the corner names used below, and the best lap at each step.</em>
+  <br><em>The final-race track with the corner names used below, and the best lap at each step. After the planner moved from the CPU to the GPU, laps were about 1 s faster with the same raceline and top speed: 23.8 s on average (5 laps) against 24.8 s (11 laps). Traffic and a few settings also differed between those runs.</em>
 </p>
-
-| When | Setup | Best lap |
-|---|---|---|
-| Day before the race | CPU MPPI, top speed 3 m/s | 24.6 s |
-| Day before the race | GPU MPPI, top speed 3 m/s | 23.54 s (the raceline predicts 23.72 s) |
-| Race day, morning | top speed 3.75 m/s | 22.0 s |
-| Race day | top speed 4.5 m/s | 21.17 s |
-| Race day, afternoon | top speed 5.0 m/s, braking-limited raceline, five 10-lap runs (14:52, 15:53, 16:12, 17:18, 18:00) | 20.10–20.42 s |
-| Race day, evening | top speed 5.2 m/s (run 18:20) | **19.84 s** (clean laps average 20.05 s) |
-| Final race | top speed 5.4 m/s version of the same raceline | (race run) |
 
 The 5.0 m/s runs used raceline `race3_final_s36_m40_mu32_v50_b20.csv` and the single-track model. Each speed step was measured before the next ([decision 6](#6-raise-top-speed-one-measured-step-at-a-time)).
 
