@@ -175,6 +175,7 @@ flowchart LR
         I["IMU<br/>yaw rate"]
         L["LiDAR scans"]
     end
+    C["Drive commands sent to the car<br/>steering + speed"]
     subgraph Estimation["State estimation"]
         N["Residual dynamics<br/>neural network"]
         E["EKF<br/>fitted tire parameters,<br/>predicts from the drive commands"]
@@ -197,6 +198,8 @@ flowchart LR
     end
     W --> E
     I --> E
+    C --> E
+    C --> N
     L --> PF
     L --> D
     A -->|/state_estimate 25 Hz| M
@@ -206,7 +209,8 @@ flowchart LR
     style DT fill:none,stroke:none
 ```
 
-The neural network runs inside the EKF's prediction step.
+The neural network runs inside the EKF's prediction step. Both use the steering and speed commands that MPPI last sent
+to the car, so the prediction knows what the car was just told to do.
 
 | Component | What it does | Where |
 |---|---|---|
