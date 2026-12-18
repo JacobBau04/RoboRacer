@@ -1,7 +1,5 @@
 
 
-https://github.com/user-attachments/assets/7c234b8e-904a-4406-9fc7-aa78a3e742f3
-
 # RoboRacer: GPU MPPI racing on a 1/10-scale autonomous car
 
 Penn ESE 6150 (F1TENTH / RoboRacer), Group 12, fall 2026. **4th of 14 teams overall in the class.**
