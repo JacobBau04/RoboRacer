@@ -13,13 +13,14 @@ and analysis tools used to tune all of it on the real car.
   <img src="media/car_hero.jpg" alt="Our 1/10-scale RoboRacer car: SICK LiDAR at the front, Jetson Orin Nano in the middle" width="640">
 </p>
 
-**The final race.** Our car has the green tail. Click a picture to open the video.
+**The final race.** Our car has the green tail. The two overtakes play here as short loops; click any of them for
+the full video with sound.
 
 <table>
   <tr>
-    <td align="center"><a href="media/final_race_overtake_1.mp4"><img src="media/final_race_overtake_1.jpg" width="200" alt="Final race, overtake 1"></a><br><b>Overtake 1</b> (20 s)</td>
-    <td align="center"><a href="media/final_race_overtake_2.mp4"><img src="media/final_race_overtake_2.jpg" width="200" alt="Final race, overtake 2"></a><br><b>Overtake 2</b> (22 s)</td>
-    <td align="center"><a href="media/final_race.mp4"><img src="media/final_race.jpg" width="200" alt="Final race, starting grid"></a><br><b>Full race</b> (4 min)</td>
+    <td align="center"><a href="media/final_race_overtake_1.mp4"><img src="media/final_race_overtake_1.gif" width="200" alt="Final race, overtake 1 (loop)"></a><br><b>Overtake 1</b><br>full clip: 20 s</td>
+    <td align="center"><a href="media/final_race_overtake_2.mp4"><img src="media/final_race_overtake_2.gif" width="200" alt="Final race, overtake 2 (loop)"></a><br><b>Overtake 2</b><br>full clip: 22 s</td>
+    <td align="center"><a href="media/final_race.mp4"><img src="media/final_race.jpg" width="200" alt="Final race, starting grid"></a><br><b>Full race</b><br>4 min</td>
   </tr>
 </table>
 
@@ -76,7 +77,6 @@ node but has not driven yet ([State estimator 1C](#state-estimator-1c-learned-dy
 12. [Data and analysis](#data-and-analysis)
 13. [Repository layout](#repository-layout)
 14. [Team](#team)
-15. [Acknowledgements and license](#acknowledgements-and-license)
 
 ---
 
@@ -793,17 +793,3 @@ More documentation:
 | Jacob Bauman | Real-car bring-up and race code: checkpoint-2 MPC and obstacle avoidance; MPPI on the real car (pose offset, delay compensation, steering limits); GPU MPPI; switchable state estimation (1A EKF + particle filter) and state estimator 1C; vehicle model fits and car-limit measurements; minimum-curvature raceline optimizer, Frenet costs and racelines; run recorder and analysis tools |
 | Simon Higgins | Original MPPI controller in JAX, bring-up packages and Raceline Studio; multi-car simulation; opponent cost modes and kinematic opponent predictor; single-track tyre model option; tuned configurations; two-stage MPPI (on branch `project`) |
 | Shafaa Munjal | Real-car opponent detection and prediction: scan timing and stationary-object fixes |
-
----
-
-## Acknowledgements and license
-
-- [f1tenth_system](https://github.com/f1tenth/f1tenth_system), [f1tenth_gym_ros](https://github.com/f1tenth/f1tenth_gym_ros),
-  [particle_filter](https://github.com/f1tenth/particle_filter) and [range_libc](https://github.com/f1tenth/range_libc)
-  from the F1TENTH project.
-- [robot_localization](https://github.com/cra-ros-pkg/robot_localization) for the EKF.
-- `mppi/scripts/dynamics_models/` references the [CommonRoad vehicle models](https://gitlab.lrz.de/tum-cps/commonroad-vehicle-models).
-- Course: Penn ESE 6150. The original course lab handout (MPC) this repo started from is kept as
-  [docs/LAB7_MPC_HANDOUT.md](docs/LAB7_MPC_HANDOUT.md).
-
-MIT License, see [LICENSE](LICENSE).
