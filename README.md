@@ -113,6 +113,11 @@ the timing rows are certain to come from the GPU. Details: [mppi/GPU_README.md](
 
 ### Speed progression on the final-race track (`race3_final`, 66 m)
 
+<p align="center">
+  <img src="figures/track_and_laps.png" alt="Left: map of the final-race track with its corners named and the raceline colored by planned speed. Right: best lap falling from 24.6 s to 19.84 s as top speed was raised from 3.0 to 5.2 m/s" width="900">
+  <br><em>The final-race track with the corner names used below, and the best lap at each step.</em>
+</p>
+
 | When | Setup | Best lap |
 |---|---|---|
 | Day before the race | CPU MPPI, top speed 3 m/s | 24.6 s |
@@ -139,7 +144,17 @@ and wall clearance, and picks the fastest; it falls back from normal to tight, c
 detour spliced into the raceline. Before the car, it was checked with 16 unit tests, an offline drive-by with synthetic
 scans (41 boxes, 0 hits) and simulator batches with random obstacle layouts.
 
+<p align="center">
+  <img src="figures/r_avoidance_lap.png" alt="Map of one lap: the car leaves the raceline to pass two obstacle boxes and then returns to it" width="430">
+  <br><em>One lap with obstacles on the real car: it leaves the raceline to pass each box (red), then returns.</em>
+</p>
+
 **On the real car (three days in Nov 2026):**
+
+<p align="center">
+  <img src="figures/r_paths_before_after.png" alt="Two maps: before the fixes the car drifts off the raceline and touches walls; after them it follows the line" width="760">
+  <br><em>The driven path before the fixes, with wall contacts (red crosses), and after them.</em>
+</p>
 
 | | Start of tracking work | After the fixes |
 |---|---|---|
@@ -287,8 +302,8 @@ to the car, so the prediction knows what the car was just told to do.
 | Software | Ubuntu, ROS 2 Jazzy, Python 3.12, JAX 0.7.2 with the CUDA 13 plugin |
 
 <p align="center">
-  <img src="media/car_top_down.jpg" alt="The car from above, front at the left: SICK LiDAR at the front, Jetson Orin Nano with its fan in the middle" width="560">
-  <br><em>From above, front at the left: the SICK LiDAR at the front and the Jetson Orin Nano in the middle.</em>
+  <img src="media/car_labeled.jpg" alt="The car from above with labels: SICK LiDAR at the front, Jetson Orin Nano, power board and VESC" width="640">
+  <br><em>The car from above, front at the left.</em>
 </p>
 
 ### Changes to the car
@@ -331,6 +346,11 @@ The planner is in [mppi/scripts/mppi_node.py](mppi/scripts/mppi_node.py). Each p
    wall clearance from the map, and a bubble around each opponent's predicted position.
 5. **Weight and average.** The rollouts are weighted by cost, with the temperature set so a fixed number of samples
    count (effective sample size). The first command of the weighted average goes to `/drive`.
+
+<p align="center">
+  <img src="figures/mppi_race_moment.png" alt="Map of one planning cycle: a fan of thousands of sampled paths colored by cost, the chosen plan, the car, and an opponent ahead with its predicted path" width="900">
+  <br><em>One planning cycle from the final race, with an opponent 4 m ahead. Each thin line is one of 4,096 sampled drives, 2 s long. Pale ones cost the most, for example because they hit a wall. MPPI averages the best ones into its plan (orange) and drives the first step of it. The map, both cars and the chosen plan come from the race log. The samples were recomputed with the same planner code and settings, because the car did not save them.</em>
+</p>
 
 The node plans at most every 75 ms (`NODE_MIN_PERIOD_S`). The warm start shifts the previous plan by one 0.1 s model
 step, so planning much faster than that would shift it by the wrong amount.
@@ -410,6 +430,11 @@ called `1C` in the code. A simpler EKF, `1A`, was the stepping stone to it.
 send. Between two 20 ms sensor readings that hardly matters. But the estimator often has to predict further ahead:
 MPPI's delay compensation, the assembler's step to "now", and sensor dropouts (wheel speed and gyro both come from the
 VESC, so one USB hiccup loses both).
+
+<p align="center">
+  <img src="figures/estimator_comparison.png" alt="Three state estimators compared in a tight S-bend of the final race and over the whole race: heading predicted 0.2 s ahead is off by 10.1 degrees for raw odometry, 5.1 for 1A and 2.2 for 1C" width="900">
+  <br><em><b>Why 1C predicts better.</b> When the turn changes direction, raw odometry assumes the car turns the instant the steering is commanded, and 1A assumes it keeps turning as before. 1C knows the command and how long this car takes to respond. This S-bend was chosen because it shows the difference well; the bottom right chart covers all 130 s of racing. For the heading right now, 1A and 1C are equal. 0.2 s ahead, about the delay the planner has to cover, the errors are 10.1°, 5.1° and 2.2° (position: 24, 14.2 and 13.5 cm). All three were re-run on the race recording, which 1C was never fitted on. The reference aligns every LiDAR scan to the map, together with gyro and wheel speed, using past and future data. These errors include about 2° from the particle filter, which the table below leaves out.</em>
+</p>
 
 **How the new EKF predicts.** It uses the drive commands and a model of how this car responds to them. We built it
 offline on race-day logs, one part at a time, and judged each part *inside the filter*:
@@ -555,12 +580,19 @@ measured result. Decisions 1–9 are from the final race; decision 10 is from ch
 - **Problem:** in one race-day run the car turned into the wall at the end of the long straight at about 5 m/s.
 - **Evidence:** the speeds matched the raceline, so it was not overspeed. Comparing the estimator's heading with the
   heading integrated from the gyro showed six particle-filter updates in 0.3 s that rotated the pose by 3–18° each,
-  ending about 80° wrong, which is physically impossible given the gyro. MPPI was steering correctly for the car it
+  ending more than 80° wrong, which is physically impossible given the gyro. MPPI was steering correctly for the car it
   thought it had. In 24 other passes through the same corner at about 5 m/s (three runs), the estimator's heading
   stayed within 6° of the gyro. A second hit followed because autonomy was handed back without resetting the pose.
+- **Likely cause:** something that is not on the map blocked the LiDAR. On that pass only 48 % of the beams matched the
+  map, against 80–94 % on 11 normal passes through the same spot, so the particle filter lost its position.
 - **Decision:** an operating rule (always re-set the pose before re-engaging), which prevented the second kind of hit.
   The lasting fix is a filter that rejects pose updates the gyro contradicts: state estimator 2
   ([plan](docs/EKF2_PLAN.md)).
+
+<p align="center">
+  <img src="figures/localization_failure.png" alt="Left: the estimated heading swings right while the gyro shows the car turning left, until the wall hit. Right: dead reckoning curves toward the inner wall while the estimated path heads for the outer wall" width="860">
+  <br><em>The last two seconds before the hit. The gyro shows the car turning left while the estimate swung right, so MPPI steered even further left. Right: the estimated path against dead reckoning from wheel speed and gyro.</em>
+</p>
 
 ### 8. Fit the vehicle model to logged driving
 
