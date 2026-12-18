@@ -15,7 +15,7 @@ One line in the MPPI config file, `mppi/config/mppi_params.yaml` (also in `mppi_
 |---|---|---|---|---|---|
 | `pf` | particle filter alone, odom mode on raw `/odom` (`particle_filter/config/localize.yaml`, publish_tf false) | `/pf/pose/odom` (LiDAR) | 0.27 | 0.20 | 0.0 |
 | `1A` | sensor_prep -> EKF ekf1 (wheel speed + gyro) -> particle filter (scan mode) -> state_assembler | `/state_estimate` (rear axle, predicted to now, 25 Hz) | 0.0 | 0.14 | 0.27 |
-| `1C` (2026-12-17) | as 1A with ekf1 replaced by ekf1c (wheel speed + gyro + the commands the car received, fitted speed loop and tyre model, residual network; [state_estimation/README.md](state_estimation/README.md#estimator-1c-ekf1c)) | `/state_estimate` | 0.0 | 0.14 | 0.27 |
+| `1C` (2026-12-17) | as 1A with ekf1 replaced by ekf1c (wheel speed + gyro + the commands the car received, fitted speed loop and tyre model, residual network; [state_estimation/README.md](../state_estimation/README.md#estimator-1c-ekf1c)) | `/state_estimate` | 0.0 | 0.14 | 0.27 |
 
 - Both launch files read the line: `state_estimation estimation_launch.py` (starts the localization) and
   `mppi race3_real(_debug)_launch.py` (sets the four values). The values live in
