@@ -342,6 +342,11 @@ Every raceline the car drove in the final race came from
 generator. The `min_curv_raceline/` folder in this repo is an older snapshot; the current version, with its browser UI,
 is in that repo.
 
+<p align="center">
+  <img src="media/raceline_optimizer_ui.png" alt="Browser UI of the raceline optimizer: the final-race track with the raceline colored by speed, the parameters on the right and the speed profile below" width="900">
+  <br><em>The optimizer's browser UI on the final-race track. The line is colored by speed, from 1.7 m/s (red) to 5.4 m/s (blue). The thin teal lines bound where the car's center may go. Below: speed and acceleration along the lap.</em>
+</p>
+
 **Why minimum curvature: the dynamics.** In a corner the tires must supply the sideways acceleration
 $a_y = v^2 \kappa$, and grip caps it at $\mu g$. So the fastest speed at a point on the line is
 $v = \sqrt{\mu g / |\kappa|}$: halving the curvature raises the cornering speed by about 41 %. Where corners limit lap
