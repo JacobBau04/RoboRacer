@@ -17,16 +17,7 @@ and analysis tools used to tune all of it on the real car.
 
 
 
-**The final race.** Our car has the green tail.
-
-<table>
-  <tr>
-    <td align="center"><b>Overtake 1</b><br><video src="https://github.com/user-attachments/assets/b7aa3d28-5bcc-4d9b-a3b0-176b68f3ea15" width="260" controls></video></td>
-    <td align="center"><b>Overtake 2</b><br><video src="https://github.com/user-attachments/assets/59d8f59e-bffb-41ec-837a-2a9ecf9d31a9" width="260" controls></video></td>
-  </tr>
-</table>
-
-**Full race** (4 min 5 s, in three parts)
+**The full final race.** Our car has the green tail. (4 min 5 s, in three parts)
 
 <table>
   <tr>
@@ -191,7 +182,7 @@ flowchart LR
         PF --> A[state_assembler<br/>rear axle, predicted to now]
     end
     subgraph Perception
-        D[opponent detector C++<br/>up to 3 cars] --> PR[opponent predictor]
+        D[t detector C++<br/>up to 3 cars] --> PR[opponent predictor]
     end
     L --> PF
     V --> P
@@ -216,6 +207,15 @@ flowchart LR
 | **Testing and data tools** | Multi-car simulation, closed-loop and unit tests, a run recorder that saves the bag, config and code of every run, and analysis scripts | `mppi/tools/`, `mppi/test/` |
 
 ---
+
+**Opponent overtakes.** Our car has the green tail. 
+
+<table>
+  <tr>
+    <td align="center"><b>Overtake 1</b><br><video src="https://github.com/user-attachments/assets/b7aa3d28-5bcc-4d9b-a3b0-176b68f3ea15" width="260" controls></video></td>
+    <td align="center"><b>Overtake 2</b><br><video src="https://github.com/user-attachments/assets/59d8f59e-bffb-41ec-837a-2a9ecf9d31a9" width="260" controls></video></td>
+  </tr>
+</table>
 
 ## Why each component is built this way
 
