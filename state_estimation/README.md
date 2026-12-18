@@ -1,7 +1,7 @@
 # state_estimation: switchable state estimation (RoboRacer_B_est copy: for MPPI)
 
 **In RoboRacer_B_est the switch is `estimator: pf | 1A` in the MPPI config file (mppi/config/mppi_params.yaml), read
-by both this package's estimation_launch.py and mppi's race3_real(_debug)_launch.py: see ../ESTIMATOR_SWITCH.md.**
+by both this package's estimation_launch.py and mppi's race3_real(_debug)_launch.py: see ../plans/ESTIMATOR_SWITCH.md.**
 The table below is the original MPC version of the branch ('race' is now called 'pf').
 
 | estimator | what runs | MPC pose_topic / pose_offset / delay_comp |

@@ -5,7 +5,7 @@ Only add an entry for a change that mattered (a new best lap, or a fix that made
 
 **Race result (2026-11-04, race2 with obstacles moved every lap): 4th of 14 teams on average lap time.** All of the race code (MPC, obstacle detection and planning, raceline, test and analysis tools) was implemented by the author of this log; the initial setup of the replacement VESC (V0) was done by teammates.
 
-**Current best clean lap (sim): 8.31 s** ([M14](#m14--speed-command-delivers-the-planned-acceleration), run [2026-11-01_16-41-55](mpc/data/2026-11-01_16-41-55/summary.txt)). The current files are **no longer** this setup: since [R1](#r1--mpc-runs-on-the-real-car) they are set up for the real car. M14's node is saved as [mpc_node_ran.py](mpc/data/2026-11-01_16-41-55/mpc_node_ran.py) in that run's folder.
+**Current best clean lap (sim): 8.31 s** ([M14](#m14--speed-command-delivers-the-planned-acceleration), run [2026-11-01_16-41-55](../mpc/data/2026-11-01_16-41-55/summary.txt)). The current files are **no longer** this setup: since [R1](#r1--mpc-runs-on-the-real-car) they are set up for the real car. M14's node is saved as [mpc_node_ran.py](../mpc/data/2026-11-01_16-41-55/mpc_node_ran.py) in that run's folder.
 
 **Real car:** start with the [project summary](#project-summary-real-car-2026-11-02--11-04). Tracking: [R3–R10](#real-car-newest-first). Obstacles: [O1–O8](#obstacle-avoidance-on-the-real-car-newest-first). Measured car limits: [C1–C4](#car-limits-measured-newest-first).
 
@@ -17,19 +17,19 @@ Only add an entry for a change that mattered (a new best lap, or a fix that made
 
 Three days on the real car, from a new VESC that had to be brought up to a 4th place in the obstacle race.
 
-| | Start of race2 tracking work (run [06-30-03](mpc/data/2026-11-04_06-30-03/summary.txt)) | After the tracking fixes (run [08-29-15](mpc/data/2026-11-04_08-29-15/summary.txt)) |
+| | Start of race2 tracking work (run [06-30-03](../mpc/data/2026-11-04_06-30-03/summary.txt)) | After the tracking fixes (run [08-29-15](../mpc/data/2026-11-04_08-29-15/summary.txt)) |
 |---|---|---|
 | Average distance from the raceline | 21.6 cm | **4.2 cm** |
 | Largest distance | 53.6 cm | **12.8 cm** |
 | Closest the car body came to a wall | contact (3 wall hits) | **30 cm** |
 | Laps without a takeover | 0 | 2 of 2 (14.61 and 14.69 s) |
 
-With obstacles: best run [09-47-03](mpc/data/2026-11-04_09-47-03/summary.txt) drove **11 laps without a takeover, 10 of them at 11.85–12.1 s**; fastest obstacle lap 10.96 s ([11-19-36](mpc/data/2026-11-04_11-19-36/summary.txt)).
-All tracking numbers in this log come from [tools/make_log_figures.py](mpc/tools/make_log_figures.py) with one rule: rear axle against the raceline, only while the MPC drives above 1 m/s after it has joined the line.
+With obstacles: best run [09-47-03](../mpc/data/2026-11-04_09-47-03/summary.txt) drove **11 laps without a takeover, 10 of them at 11.85–12.1 s**; fastest obstacle lap 10.96 s ([11-19-36](../mpc/data/2026-11-04_11-19-36/summary.txt)).
+All tracking numbers in this log come from [tools/make_log_figures.py](../mpc/tools/make_log_figures.py) with one rule: rear axle against the raceline, only while the MPC drives above 1 m/s after it has joined the line.
 
-![Tracking error and wall clearance after each fix](figures/r_tracking_progress.png)
+![Tracking error and wall clearance after each fix](../figures/r_tracking_progress.png)
 
-![Driven path before and after the tracking fixes](figures/r_paths_before_after.png)
+![Driven path before and after the tracking fixes](../figures/r_paths_before_after.png)
 
 **What went wrong, and how each problem was found** (details in the linked entries):
 
@@ -104,7 +104,7 @@ There is no collision flag on the car, so a lap counts as clean when the MPC dro
 | [R1](#r1--mpc-runs-on-the-real-car) | first full lap (103.4 s incl. a long stop) | New MPC package ported to the car: particle-filter pose, kinematic model, 2 m/s limits, `v + a·DTK` speed command. The car oscillated at 0.6 Hz. |
 
 ### R10 — More speed and acceleration
-2026-11-04 · runs [08-34-18](mpc/data/2026-11-04_08-34-18/summary.txt) (v_max 4), [08-38-50](mpc/data/2026-11-04_08-38-50/summary.txt) (+ accel 4), [08-45-12](mpc/data/2026-11-04_08-45-12/summary.txt) (accel 9, v_max 3)
+2026-11-04 · runs [08-34-18](../mpc/data/2026-11-04_08-34-18/summary.txt) (v_max 4), [08-38-50](../mpc/data/2026-11-04_08-38-50/summary.txt) (+ accel 4), [08-45-12](../mpc/data/2026-11-04_08-45-12/summary.txt) (accel 9, v_max 3)
 
 | Symptom | Root cause | Fix / result |
 |---|---|---|
@@ -112,7 +112,7 @@ There is no collision flag on the car, so a lap counts as clean when the MPC dro
 | With a_x / a_brake 9 (raceline and MPC): five joystick takeovers, all at the **C2 hairpin exit**, with the car at the planned speed. | The raceline shares grip between turning and speeding up (friction ellipse), but with a_x 9 against a_y 2.94 it still plans 4–5 m/s² of speeding up while the car is turning hard out of C2. The tires can't do both, so the car slid wide. The car also can't deliver 9: the VESC caps it at about 3.2 m/s² ([C4](#c4--acceleration-ceiling)). | Back to limits the car can do. Race setting: a_x 4 / a_brake 3, v_max 3.3, mu 0.35, `MAX_ACCEL` 3.3. |
 
 ### R9 — Steering trim and the measured wheelbase
-2026-11-04 · run [08-29-15](mpc/data/2026-11-04_08-29-15/summary.txt) · compared with [07-46-18](mpc/data/2026-11-04_07-46-18/summary.txt)
+2026-11-04 · run [08-29-15](../mpc/data/2026-11-04_08-29-15/summary.txt) · compared with [07-46-18](../mpc/data/2026-11-04_07-46-18/summary.txt)
 
 | Symptom | Root cause | Fix / result |
 |---|---|---|
@@ -121,38 +121,38 @@ There is no collision flag on the car, so a lap counts as clean when the MPC dro
 | The trim edit had no effect on the first try. | The installed `vesc.yaml` was a stale **copy**, not a link to the source file. | `colcon build --symlink-install --packages-select f1tenth_stack`. |
 | Result | — | Average **4.2 cm**, max 12.8 cm, 30 cm from walls, 0 pose jumps, 2 clean laps (14.61, 14.69 s). Hairpin entries now +1.9 and −0.5 cm (were +5 and +8); the remaining error is 5–7 cm wide in the hairpins (tires, [C2](#c2--grip-friction-coefficient)). |
 
-![Turn entry and exit before and after R6–R9](figures/r_turn_entry_exit.png)
+![Turn entry and exit before and after R6–R9](../figures/r_turn_entry_exit.png)
 
 ### R8 — MPC time step 0.1 → 0.05 s
-2026-11-04 · run [07-46-18](mpc/data/2026-11-04_07-46-18/summary.txt)
+2026-11-04 · run [07-46-18](../mpc/data/2026-11-04_07-46-18/summary.txt)
 
 | Symptom | Root cause | Fix / result |
 |---|---|---|
 | The car still entered every turn 5–15 cm inside. A simulated *perfect* car (no delay, exact model) did it too, so it came from the MPC itself. | The prediction model moves the car 0.2 m along its old heading in each 0.1 s step (forward Euler). It thinks the car turns later than it does, so it starts steering early. | `DTK` 0.1 → 0.05, `TK` 8 → 16 (same 0.8 s look-ahead). The speed command keeps `a × 0.1` so speeding up and braking don't change. In the sim: error −30 %. On the car: 5.4 → **4.6 cm**, C2 entry 12 → 8 cm inside, closest wall 28 → 30 cm. Solve p95 16 ms (commands every 40 ms). |
 
 ### R7 — Slower corners: raceline mu 0.4 → 0.3
-2026-11-04 · run [07-34-49](mpc/data/2026-11-04_07-34-49/summary.txt)
+2026-11-04 · run [07-34-49](../mpc/data/2026-11-04_07-34-49/summary.txt)
 
 | Symptom | Root cause | Fix / result |
 |---|---|---|
 | Wide at every turn exit (9–18 cm in C2). Above ~2 m/s² of cornering the car turned only 0.87–0.89× the command. | Tires losing grip at hairpin speed (3.7–4.6 m/s² of cornering). | Raceline mu 0.4 → 0.3 (hairpins 1.85 → 1.60 m/s). C2 exit 9 → 5 cm wide, but entry 10 → 12 cm and overall 5.0 → 5.4 cm: little net change, 0.3 s slower laps. The rest of the shortfall was steering ([C1](#c1--slow-circle-steering-test)). |
 
 ### R6 — Steering cost Rk 20 → 5
-2026-11-04 · run [07-26-25](mpc/data/2026-11-04_07-26-25/summary.txt)
+2026-11-04 · run [07-26-25](../mpc/data/2026-11-04_07-26-25/summary.txt)
 
 | Symptom | Root cause | Fix / result |
 |---|---|---|
 | Early turn-in, worst into the right-hand S-bend (15 cm inside). | A high cost on steering *size* makes the MPC spread each turn out, starting it early. | Rk [0.01, 20] → [0.01, **5**]. 6.4 → **5.0 cm**, S-bend entry 15 → 6 cm, closest wall 25 → 30 cm, 3 clean laps 14.14–14.17 s (std 0.01 s). Steering oscillation unchanged (0.048 rad). |
 
 ### R5 — Steering-change cost Rdk 100 → 30
-2026-11-04 · run [07-15-55](mpc/data/2026-11-04_07-15-55/summary.txt)
+2026-11-04 · run [07-15-55](../mpc/data/2026-11-04_07-15-55/summary.txt)
 
 | Symptom | Root cause | Fix / result |
 |---|---|---|
 | Early at entries, wide at exits, worst where the steering swings quickly (S-bend). | A high cost on steering *changes* makes the MPC start each change early and finish it late. | Rdk [0.01, 100] → [0.01, **30**] (sim: S-bend max 18 → 13 cm). On the car: 7.7 → 6.4 cm, closest wall 20 → 25 cm, oscillation 0.043 → 0.046 rad (no extra wobble). |
 
 ### R4 — Track the rear axle, not the LiDAR; delay 0.20 s
-2026-11-04 · run [07-01-18](mpc/data/2026-11-04_07-01-18/summary.txt) · compared with [06-46-16](mpc/data/2026-11-04_06-46-16/summary.txt)
+2026-11-04 · run [07-01-18](../mpc/data/2026-11-04_07-01-18/summary.txt) · compared with [06-46-16](../mpc/data/2026-11-04_06-46-16/summary.txt)
 
 | Symptom | Root cause | Fix / result |
 |---|---|---|
@@ -161,7 +161,7 @@ There is no collision flag on the car, so a lap counts as clean when the MPC dro
 | Result | Confirmed first in a closed-loop sim running the real `mpc_node.py` against a car with this delay, steering and LiDAR position: it reproduced the real run (0.50 m inside vs 0.49–0.51 m), and these two fixes brought it to 0.18 m with 0.25 m to the walls. | On the car: 19.9 → **7.7 cm** average, 46 → 22 cm max, **no wall contact** (20 cm closest). |
 
 ### R3 — Steering calibration after the VESC swap
-2026-11-04 · run [06-46-16](mpc/data/2026-11-04_06-46-16/summary.txt) · compared with [06-30-03](mpc/data/2026-11-04_06-30-03/summary.txt)
+2026-11-04 · run [06-46-16](../mpc/data/2026-11-04_06-46-16/summary.txt) · compared with [06-30-03](../mpc/data/2026-11-04_06-30-03/summary.txt)
 
 | Symptom | Root cause | Fix / result |
 |---|---|---|
@@ -169,7 +169,7 @@ There is no collision flag on the car, so a lap counts as clean when the MPC dro
 | Left steering was clipped at 0.31 rad. | With gain −1.0 and offset 0.46, `servo_min` 0.15 limited left steering to 0.31 rad; the hairpins need ~0.34. | Gain −0.8 raises the left limit to 0.39 rad. |
 
 ### R2 — Delay compensation stops the 0.6 Hz steering oscillation
-2026-11-01 · run [21-10-27](mpc/data/2026-11-01_21-10-27/summary.txt) · compared with [20-46-31](mpc/data/2026-11-01_20-46-31/summary.txt) and [20-39-41](mpc/data/2026-11-01_20-39-41/summary.txt) (R1)
+2026-11-01 · run [21-10-27](../mpc/data/2026-11-01_21-10-27/summary.txt) · compared with [20-46-31](../mpc/data/2026-11-01_20-46-31/summary.txt) and [20-39-41](../mpc/data/2026-11-01_20-39-41/summary.txt) (R1)
 
 Same raceline (md5 d57ca616), weights and limits as R1. Only `delay_comp` changed (0 → 0.26 s).
 
@@ -203,7 +203,7 @@ self.cmd_hist.append((time.monotonic(), float(speed_output), float(steer_output)
 | Waypoints / `MAX_SPEED` / `MAX_ACCEL` / Rk / Rdk | d57ca616 / 2.0 / 3.0 / [0.01, 20] / [0.01, 100] | same |
 
 ### R1 — MPC runs on the real car
-2026-11-01 · runs [20-39-41](mpc/data/2026-11-01_20-39-41/summary.txt), [20-46-31](mpc/data/2026-11-01_20-46-31/summary.txt) · first full lap: 103.4 s (includes a long stop: C3 lost 59.7 s)
+2026-11-01 · runs [20-39-41](../mpc/data/2026-11-01_20-39-41/summary.txt), [20-46-31](../mpc/data/2026-11-01_20-46-31/summary.txt) · first full lap: 103.4 s (includes a long stop: C3 lost 59.7 s)
 
 Raceline `levine_real_mincurv.csv` from `min_curv_raceline` with `params_real.yaml`: mu 0.6, a_x/a_brake 3, v_max 2.0, so 2.0 m/s everywhere. Ideal lap 30.96 s.
 
@@ -334,7 +334,7 @@ Jetson `f1tenth_stack/config/vesc.yaml` (edited 2026-11-03 20:54): `speed_to_erp
 | The particle filter used 566 % CPU and ran at 16.7 Hz; the MPC solved in 22.8 ms and sent ~20 commands/s. | pip numpy's OpenBLAS kept 5 idle worker threads spinning at 100 % each. | `OPENBLAS_NUM_THREADS=1` (same math, one thread). Filter 100 % CPU at **27.7 Hz** (jitter 17 → 0.5 ms); Jetson 24 % busy; MPC solve **12.3 ms**, callback 31.6 → 16.3 ms, ~38 commands/s. |
 
 ### H2 — The car crept backwards under the MPC
-2026-11-03 evening · first race2 run [21-01-33](mpc/data/2026-11-03_21-01-33/summary.txt) after the fix
+2026-11-03 evening · first race2 run [21-01-33](../mpc/data/2026-11-03_21-01-33/summary.txt) after the fix
 
 | Symptom | Root cause | Fix / result |
 |---|---|---|
@@ -359,9 +359,9 @@ Jetson `f1tenth_stack/config/vesc.yaml` (edited 2026-11-03 20:54): `speed_to_erp
 | [C1](#c1--slow-circle-steering-test) | Wheels give **0.83–1.00× the command** (median 0.89); about 0.34 rad at full lock | Slow circles at 0.5 m/s, `tools/steering_test.py circle` |
 
 ### C4 — Acceleration ceiling
-2026-11-04 · run [08-45-12](mpc/data/2026-11-04_08-45-12/summary.txt) (`MAX_ACCEL` 9)
+2026-11-04 · run [08-45-12](../mpc/data/2026-11-04_08-45-12/summary.txt) (`MAX_ACCEL` 9)
 
-![Acceleration vs speed error](figures/r_accel_ceiling.png)
+![Acceleration vs speed error](../figures/r_accel_ceiling.png)
 
 | Finding | Evidence | Consequence |
 |---|---|---|
@@ -394,7 +394,7 @@ The tires saturate progressively: at a fixed demand the ratio is about the same 
 
 At 0.5 m/s the tires can't slide, so the radius of a driven circle gives the real wheel angle: angle = atan(wheelbase / radius).
 
-![Commanded vs real steering](figures/r_steering_circle_test.png)
+![Commanded vs real steering](../figures/r_steering_circle_test.png)
 
 | Command (rad) | Real (rad) | Ratio |
 |---|---|---|
@@ -442,7 +442,7 @@ Design and sim testing up to 2026-11-03: [HANDOFF_OBSTACLES.md](HANDOFF_OBSTACLE
 | [O2](#o2--obstacle-boxes-grew-without-limit) | Boxes no longer wall in the car | Hidden-edge growth 0.3 → 0.1 m, plus O7 |
 | [O1](#o1--detection-published-nothing-on-the-car) | 0 → 14.6 detections per second | TF listener on its own node |
 
-![One lap with obstacles](figures/r_avoidance_lap.png)
+![One lap with obstacles](../figures/r_avoidance_lap.png)
 
 ### O8 — Race
 2026-11-04 · race2, obstacles moved every lap, scored on average lap time
@@ -457,21 +457,21 @@ Design and sim testing up to 2026-11-03: [HANDOFF_OBSTACLES.md](HANDOFF_OBSTACLE
 | A few times the car stopped and never drove again. | Nothing could clear a stop once the car stood still: boxes only grow (O2), and the planner kept printing "no way past the obstacle". | After 1 s standing still the node forgets every obstacle, holds still for 6 fresh scans (~0.4 s) and plans again. Every stop now prints its reason (which box, the gap on each side, what the car needs). Built in a separate copy so the working package stayed untouched. |
 
 ### O6 — Faster through gaps
-2026-11-04 · run [09-47-03](mpc/data/2026-11-04_09-47-03/summary.txt)
+2026-11-04 · run [09-47-03](../mpc/data/2026-11-04_09-47-03/summary.txt)
 
 | Symptom | Root cause | Fix / result |
 |---|---|---|
-| Laps ~11.9 s against an ideal ~10.5 s. | Not slow detours but slow modes: 18 % of scans planned at crawl level and 12 % were stop plans. | `planner.tight_speed` 1.2 → 1.6 m/s, `planner.crawl_speed` 0.6 → 0.9 m/s. Best run: **11 laps without a takeover, 10 at 11.85–12.1 s**, 9–13 cm from the raceline. Fastest obstacle lap later: 10.96 s ([11-19-36](mpc/data/2026-11-04_11-19-36/summary.txt)). |
+| Laps ~11.9 s against an ideal ~10.5 s. | Not slow detours but slow modes: 18 % of scans planned at crawl level and 12 % were stop plans. | `planner.tight_speed` 1.2 → 1.6 m/s, `planner.crawl_speed` 0.6 → 0.9 m/s. Best run: **11 laps without a takeover, 10 at 11.85–12.1 s**, 9–13 cm from the raceline. Fastest obstacle lap later: 10.96 s ([11-19-36](../mpc/data/2026-11-04_11-19-36/summary.txt)). |
 
 ### O5 — Slow after passing an obstacle
-2026-11-04 · runs noted `r` (08-53 to [09-04-38](mpc/data/2026-11-04_09-04-38/summary.txt))
+2026-11-04 · runs noted `r` (08-53 to [09-04-38](../mpc/data/2026-11-04_09-04-38/summary.txt))
 
 | Symptom | Root cause | Fix / result |
 |---|---|---|
 | After a swerve the car stayed slow, and once braked hard to 0.6 m/s. | An interaction with [R4](#r4--track-the-rear-axle-not-the-lidar-delay-020-s): the planner measured its speed ramp from the LiDAR point, but the MPC now tracks the rear axle 0.27 m behind, so the MPC was always on the slow part of the ramp. | `planner.mpc_back` 0.27 m (ramp starts at the MPC's point) and `v_start_min` 0.8 m/s (a plan never starts slower unless braking). |
 
 ### O4 — Obstacle margin tuned
-2026-11-04 · runs [09-30-17](mpc/data/2026-11-04_09-30-17/summary.txt) to 09-32-58
+2026-11-04 · runs [09-30-17](../mpc/data/2026-11-04_09-30-17/summary.txt) to 09-32-58
 
 The car passed too close to the first obstacle of a corridor, so the margins got +15 cm. That was too much for a slalom (a box on the right, then one on the left 2.5 m later): no plan fit at speed and the car stopped. Margins were reduced again; `margin_comfort` is now 0.38 m.
 
@@ -483,14 +483,14 @@ The car passed too close to the first obstacle of a corridor, so the margins got
 | The car stopped near the C1 hairpin tip with no obstacle there. | The map puts that inner wall 0.2 m away from where the LiDAR sees it (on all three laps). Detection treats anything more than ~0.16 m from a map wall as an obstacle. | `detection.wall_margin` 0.25 m; `beam_time_offset` 0.04 s (best wall fit in the replay); `scan_stamp_at_end` (the SICK stamps a scan when its last beam arrives). |
 
 ### O2 — Obstacle boxes grew without limit
-2026-11-04 · runs [01-02-15](mpc/data/2026-11-04_01-02-15/summary.txt), [01-31-32](mpc/data/2026-11-04_01-31-32/summary.txt)
+2026-11-04 · runs [01-02-15](../mpc/data/2026-11-04_01-02-15/summary.txt), [01-31-32](../mpc/data/2026-11-04_01-31-32/summary.txt)
 
 | Symptom | Root cause | Fix / result |
 |---|---|---|
 | A box detected at 0.22 m wide grew to 1.24 m while the car was still 6 m away. With other cars driving past, a box covered the whole straight and never went away, so the planner stayed in STOP. | Boxes only ever grow (each sighting is merged in), and a box is kept as long as anything inside it is seen. Once a giant box swallowed a real obstacle, that obstacle re-confirmed it every scan. Reproduced by replaying the bag through the unchanged tracker. | `detection.occlusion_extend` 0.3 → 0.1 m (hidden-edge growth was boxing the car in), and the stop-and-rescan in O7. |
 
 ### O1 — Detection published nothing on the car
-2026-11-04 · run [00-25-57](mpc/data/2026-11-04_00-25-57/summary.txt) (and the 2026-11-03 race2 run)
+2026-11-04 · run [00-25-57](../mpc/data/2026-11-04_00-25-57/summary.txt) (and the 2026-11-03 race2 run)
 
 | Symptom | Root cause | Fix / result |
 |---|---|---|
@@ -513,7 +513,7 @@ The car passed too close to the first obstacle of a corridor, so the margins got
 ## Entries (newest first)
 
 ### M14 — Speed command delivers the planned acceleration
-2026-11-01 · runs [16-14-31](mpc/data/2026-11-01_16-14-31/summary.txt) and [16-15-27](mpc/data/2026-11-01_16-15-27/summary.txt) (`v + a/kp` only), [16-41-55](mpc/data/2026-11-01_16-41-55/summary.txt) (+ delay fix) · lap: 9.24 → **8.31** (3 laps, 0 hits, std 0.02 s)
+2026-11-01 · runs [16-14-31](../mpc/data/2026-11-01_16-14-31/summary.txt) and [16-15-27](../mpc/data/2026-11-01_16-15-27/summary.txt) (`v + a/kp` only), [16-41-55](../mpc/data/2026-11-01_16-41-55/summary.txt) (+ delay fix) · lap: 9.24 → **8.31** (3 laps, 0 hits, std 0.02 s)
 
 Same raceline as M13's second run (mu 0.9, a_x/a_brake 9, v_max 14, md5 fe339d18) and the same MPC model (slip + weight transfer, `MAX_ACCEL` 9, `MAX_SPEED` 14). Only the line that turns the MPC's planned acceleration `a` into the speed command changed.
 
@@ -571,7 +571,7 @@ speed_output = speed_after_delay + self.oa[0] / kp
 | Waypoint file / `MAX_ACCEL` / `MAX_SPEED` | fe339d18 / 9 / 14 | same | same |
 
 ### M13 — More grip (mu 0.9), then v_max 14
-2026-11-01 · runs [15-56-48](mpc/data/2026-11-01_15-56-48/summary.txt) (mu 0.9), [16-11-08](mpc/data/2026-11-01_16-11-08/summary.txt) (v_max 14) · lap: 9.78 → **9.24** (3 laps, 0 hits, std 0.02 s); with v_max 14: 9.26 (0 hits)
+2026-11-01 · runs [15-56-48](../mpc/data/2026-11-01_15-56-48/summary.txt) (mu 0.9), [16-11-08](../mpc/data/2026-11-01_16-11-08/summary.txt) (v_max 14) · lap: 9.78 → **9.24** (3 laps, 0 hits, std 0.02 s); with v_max 14: 9.26 (0 hits)
 
 Both runs use the same path as M12: the min-curvature path doesn't depend on mu or v_max, so only the speed profile changed. Line wall clearance is still 0.403 m. The MPC is M12's (slip + weight transfer, `MAX_ACCEL` 9).
 
@@ -591,7 +591,7 @@ Both runs use the same path as M12: the min-curvature path doesn't depend on mu 
 | `mpc_node.py` md5 | a83ceba8 | a83ceba8 | 0bf06fcb (only `MAX_SPEED` changed) |
 
 ### M12 — Weight transfer in the slip MPC
-2026-11-01 · runs [15-46-09](mpc/data/2026-11-01_15-46-09/summary.txt) (M11 line, braking 6), [15-48-30](mpc/data/2026-11-01_15-48-30/summary.txt) (braking 9), [15-52-25](mpc/data/2026-11-01_15-52-25/summary.txt) (braking 9, v_max 10) · lap: 10.18 → **9.78** (3 laps, 0 hits, std 0.03 s)
+2026-11-01 · runs [15-46-09](../mpc/data/2026-11-01_15-46-09/summary.txt) (M11 line, braking 6), [15-48-30](../mpc/data/2026-11-01_15-48-30/summary.txt) (braking 9), [15-52-25](../mpc/data/2026-11-01_15-52-25/summary.txt) (braking 9, v_max 10) · lap: 10.18 → **9.78** (3 laps, 0 hits, std 0.03 s)
 
 **The problem.** Tire grip depends on how much weight is on the tire. When the car brakes, weight shifts forward:
 - At the C3 braking (about 7.7 m/s²), the front tires carry about 34% more load and the rear about 37% less.
@@ -643,14 +643,14 @@ Average tracking error offline: about 0.085 → 0.04 m. Peak slip on the hard-br
 Note: `meta.json` only hashes `mpc_node.py`, so it does not show this change. The weight-transfer code is visible in each run's `changes_since_commit.patch`.
 
 ### M11 — Wall clearance measured on the sim map
-2026-11-01 · run [14-35-51](mpc/data/2026-11-01_14-35-51/summary.txt) (14-34-39 was a 3 s false start, no laps) · lap: 10.18 → 10.30 (4 laps, 0 hits)
+2026-11-01 · run [14-35-51](../mpc/data/2026-11-01_14-35-51/summary.txt) (14-34-39 was a 3 s false start, no laps) · lap: 10.18 → 10.30 (4 laps, 0 hits)
 
 Only the raceline changed: the MPC is the same as M10 (`mpc_node.py` md5 a83ceba8, `MAX_ACCEL` 9, `model:=slip`).
 The fix is in the raceline tool: `min_curv_raceline/track_map.py`, turned on with `map_yaml` in the params file.
 
 **Why the old line was too close at C3.** The rule was "keep the car's centre at least 0.405 m from every wall" (half the car width 0.155 m + `safety_margin` 0.25 m). But the optimizer could only check it in a limited way:
 
-![Sideways checks miss the corner tip](figures/c3_sideways_check.png)
+![Sideways checks miss the corner tip](../figures/c3_sideways_check.png)
 
 *(Schematic. The 0.32 m is from the earlier C3 measurement; the orange numbers are from the drawing.)*
 
@@ -675,7 +675,7 @@ The fix is in the raceline tool: `min_curv_raceline/track_map.py`, turned on wit
 | Waypoint file md5 | 12fdbfab | e2eab159 |
 
 ### M10 — Raceline braking 9 to 6
-2026-11-01 · run [14-15-42](mpc/data/2026-11-01_14-15-42/summary.txt) · lap: 10.42 → **10.18** (3 laps, 0 hits, std 0.03 s)
+2026-11-01 · run [14-15-42](../mpc/data/2026-11-01_14-15-42/summary.txt) · lap: 10.42 → **10.18** (3 laps, 0 hits, std 0.03 s)
 
 | Symptom | Root cause | Fix |
 |---|---|---|
@@ -691,7 +691,7 @@ The fix is in the raceline tool: `min_curv_raceline/track_map.py`, turned on wit
 | `mpc_config.MAX_ACCEL` / `model` | 9.0 / slip | same |
 
 ### M9 — Slip dynamics in the MPC (ST model, no weight transfer)
-2026-11-01 · runs [13-54-20](mpc/data/2026-11-01_13-54-20/summary.txt) (a 6), [13-58-57](mpc/data/2026-11-01_13-58-57/summary.txt) (line a 9, MPC a 6), [14-00-20](mpc/data/2026-11-01_14-00-20/summary.txt) (line and MPC a 9) · lap: 11.79 → **10.42** (2 laps, 0 hits); with a 9: 10.19 ✗ (1 hit per lap)
+2026-11-01 · runs [13-54-20](../mpc/data/2026-11-01_13-54-20/summary.txt) (a 6), [13-58-57](../mpc/data/2026-11-01_13-58-57/summary.txt) (line a 9, MPC a 6), [14-00-20](../mpc/data/2026-11-01_14-00-20/summary.txt) (line and MPC a 9) · lap: 11.79 → **10.42** (2 laps, 0 hits); with a 9: 10.19 ✗ (1 hit per lap)
 
 The MPC's prediction model is now the sim's single-track (ST) dynamic model (`scripts/slip_model.py`, selected with `model:=slip` in `levine_debug_launch.py`):
 - **States:** 6 instead of 4. Yaw rate and slip angle are added; their Q weights are 0, so they are predicted but not tracked.
@@ -717,7 +717,7 @@ The MPC's prediction model is now the sim's single-track (ST) dynamic model (`sc
 | `mpc_node.py` md5 | 722182ac | 7f1dbb12 | 7f1dbb12 | a83ceba8 |
 
 ### M8 — Raceline a_x 6, v_max 8: limit of the no-slip MPC
-2026-11-01 · runs [13-22-50](mpc/data/2026-11-01_13-22-50/summary.txt) (mu 0.5), [13-26-05](mpc/data/2026-11-01_13-26-05/summary.txt) (mu 0.75) · lap: 13.58 → **11.79** (2 laps, 0 hits); with mu 0.75: 11.50 ✗ (9 hits)
+2026-11-01 · runs [13-22-50](../mpc/data/2026-11-01_13-22-50/summary.txt) (mu 0.5), [13-26-05](../mpc/data/2026-11-01_13-26-05/summary.txt) (mu 0.75) · lap: 13.58 → **11.79** (2 laps, 0 hits); with mu 0.75: 11.50 ✗ (9 hits)
 
 Last baseline before adding slip-angle dynamics to the MPC's dynamics constraint.
 The MPC code is the same as in M5–M7 (`mpc_node.py` md5 722182ac: `MAX_ACCEL` 6, `MAX_SPEED` 10, Rk [0.01, 20]). Only the raceline changed.
@@ -736,13 +736,13 @@ The MPC code is the same as in M5–M7 (`mpc_node.py` md5 722182ac: `MAX_ACCEL` 
 | Waypoint file `levine_curv.csv` md5 | deedaa38 | ea5a86bf | f4abf703 |
 
 ### M7 — Min-curvature raceline with no-slip limits
-2026-11-01 · runs [12-09-31](mpc/data/2026-11-01_12-09-31/summary.txt), [12-17-02](mpc/data/2026-11-01_12-17-02/summary.txt) · lap: no complete lap yet
+2026-11-01 · runs [12-09-31](../mpc/data/2026-11-01_12-09-31/summary.txt), [12-17-02](../mpc/data/2026-11-01_12-17-02/summary.txt) · lap: no complete lap yet
 
 | Symptom | Root cause | Fix |
 |---|---|---|
 | (Follows on from M6: wall hits in every corner.) | M6's line is at the friction limit, which the kinematic MPC can't follow (see M6). | Regenerated with `config/params_noSlipMPC.yaml`: mu 0.5 (a_y ≈ 4.9 m/s²), more wall margin. Result: 0 hits, mean tracking error 0.041 m. |
 | Runs are 15–25 s, so no lap gets timed. | A lap needs two crossings of the start line. | Let the next run go at least 2 full laps. |
-| Ideal lap at waypoint speeds is 13.66 s, slower than M5's 13.58 s. | Line was planned with a_x 3 and v_max 5, well below the MPC's `MAX_ACCEL` 6 and `MAX_SPEED` 10. | **TODO:** raise a_x/a_brake toward 6 and v_max toward 10, keeping a_y ≈ 4.9. Run [12-15-27](mpc/data/2026-11-01_12-15-27/summary.txt) used a different line (ideal 9.73 s, 0 hits in 15 s); its settings weren't recorded. |
+| Ideal lap at waypoint speeds is 13.66 s, slower than M5's 13.58 s. | Line was planned with a_x 3 and v_max 5, well below the MPC's `MAX_ACCEL` 6 and `MAX_SPEED` 10. | **TODO:** raise a_x/a_brake toward 6 and v_max toward 10, keeping a_y ≈ 4.9. Run [12-15-27](../mpc/data/2026-11-01_12-15-27/summary.txt) used a different line (ideal 9.73 s, 0 hits in 15 s); its settings weren't recorded. |
 
 | Parameter (min_curv_raceline) | Old (M6) | New |
 |---|---|---|
@@ -753,7 +753,7 @@ The MPC code is the same as in M5–M7 (`mpc_node.py` md5 722182ac: `MAX_ACCEL` 
 | Waypoint file | `levine_curv.csv` (md5 06de3e40) | `levine_curv.csv` (md5 deedaa38) |
 
 ### M6 — Min-curvature raceline at sim limits
-2026-11-01 · runs [11-33-39](mpc/data/2026-11-01_11-33-39/summary.txt), [12-05-59](mpc/data/2026-11-01_12-05-59/summary.txt) · lap: 13.58 → 12.04 ✗ (best touching lap 11.33 ✗)
+2026-11-01 · runs [11-33-39](../mpc/data/2026-11-01_11-33-39/summary.txt), [12-05-59](../mpc/data/2026-11-01_12-05-59/summary.txt) · lap: 13.58 → 12.04 ✗ (best touching lap 11.33 ✗)
 
 | Symptom | Root cause | Fix |
 |---|---|---|
@@ -767,23 +767,23 @@ The MPC code is the same as in M5–M7 (`mpc_node.py` md5 722182ac: `MAX_ACCEL` 
 | `vehicle.safety_margin` | — | 0.15 |
 
 ### M5 — MPC MAX_SPEED 4 → 10 m/s
-2026-10-30 → 2026-11-01 · runs [12-02-51](mpc/data/2026-10-30_12-02-51/summary.txt) (7 m/s), [12-19-58](mpc/data/2026-10-30_12-19-58/summary.txt), [11-30-09](mpc/data/2026-11-01_11-30-09/summary.txt) · lap: 17.53 → 14.34 (7 m/s) → **13.58** (10 m/s)
+2026-10-30 → 2026-11-01 · runs [12-02-51](../mpc/data/2026-10-30_12-02-51/summary.txt) (7 m/s), [12-19-58](../mpc/data/2026-10-30_12-19-58/summary.txt), [11-30-09](../mpc/data/2026-11-01_11-30-09/summary.txt) · lap: 17.53 → 14.34 (7 m/s) → **13.58** (10 m/s)
 
 | Symptom | Root cause | Fix |
 |---|---|---|
 | The car never went faster than 4 m/s, even though the waypoints asked for up to 10. | The MPC speed limit `MAX_SPEED` was 4. | `MAX_SPEED` 4 → 7 → 10. |
-| One 28-lap run ([12-04-35](mpc/data/2026-10-30_12-04-35/summary.txt)) had 12 hits and a lap-time spread of ±2.1 s. | Probably sim lag: realtime factor 0.89 in that run, versus 0.98–1.0 in the clean runs. | Close Foxglove tabs and other CPU users before timing runs. |
+| One 28-lap run ([12-04-35](../mpc/data/2026-10-30_12-04-35/summary.txt)) had 12 hits and a lap-time spread of ±2.1 s. | Probably sim lag: realtime factor 0.89 in that run, versus 0.98–1.0 in the clean runs. | Close Foxglove tabs and other CPU users before timing runs. |
 
 | Parameter | Old | New |
 |---|---|---|
 | `mpc_config.MAX_SPEED` | 4.0 | 10.0 |
 
 ### M4 — MPC MAX_ACCEL 3 → 6 m/s², matched to waypoints
-2026-10-30 · runs [11-54-02](mpc/data/2026-10-30_11-54-02/summary.txt), [11-55-28](mpc/data/2026-10-30_11-55-28/summary.txt) · lap: 18.46 → **17.53** (5 laps, 0 hits)
+2026-10-30 · runs [11-54-02](../mpc/data/2026-10-30_11-54-02/summary.txt), [11-55-28](../mpc/data/2026-10-30_11-55-28/summary.txt) · lap: 18.46 → **17.53** (5 laps, 0 hits)
 
 | Symptom | Root cause | Fix |
 |---|---|---|
-| Earlier try ([11-03-44](mpc/data/2026-10-30_11-03-44/summary.txt)): waypoints with a_accel 9 → 20 wall hits on the straights, lap 25.5 s. | Waypoints asked for 9 m/s² while the MPC was capped at 3, so the car fell behind the reference. That triggered the swerving fixed in M3. | After M3, raised the MPC limit and the waypoint limit together to 6. |
+| Earlier try ([11-03-44](../mpc/data/2026-10-30_11-03-44/summary.txt)): waypoints with a_accel 9 → 20 wall hits on the straights, lap 25.5 s. | Waypoints asked for 9 m/s² while the MPC was capped at 3, so the car fell behind the reference. That triggered the swerving fixed in M3. | After M3, raised the MPC limit and the waypoint limit together to 6. |
 
 | Parameter | Old | New |
 |---|---|---|
@@ -792,7 +792,7 @@ The MPC code is the same as in M5–M7 (`mpc_node.py` md5 722182ac: `MAX_ACCEL` 
 | `make_waypoints.py` v_max | 4.0 | 10.0 |
 
 ### M3 — Reference points spaced at reachable speed
-2026-10-30 (commit 197f908) · runs [11-48-16](mpc/data/2026-10-30_11-48-16/summary.txt), [11-50-25](mpc/data/2026-10-30_11-50-25/summary.txt) · lap: none recorded (0 hits); made M4 possible
+2026-10-30 (commit 197f908) · runs [11-48-16](../mpc/data/2026-10-30_11-48-16/summary.txt), [11-50-25](../mpc/data/2026-10-30_11-50-25/summary.txt) · lap: none recorded (0 hits); made M4 possible
 
 | Symptom | Root cause | Fix |
 |---|---|---|
@@ -804,7 +804,7 @@ The MPC code is the same as in M5–M7 (`mpc_node.py` md5 722182ac: `MAX_ACCEL` 
 | `calc_interpolated_ref_trajectory(...)` args | `x, y, cx, cy, cv, cyaw, dt, N` | adds `v` (current speed) and `max_accel` |
 
 ### M2 — Steering weight R 100 → 20
-2026-10-30 · runs [10-40-40](mpc/data/2026-10-30_10-40-40/summary.txt), [10-43-19](mpc/data/2026-10-30_10-43-19/summary.txt) · lap: 18.76 ✗ → 18.80 → **18.46** (with `MAX_SPEED` back at 5.5)
+2026-10-30 · runs [10-40-40](../mpc/data/2026-10-30_10-40-40/summary.txt), [10-43-19](../mpc/data/2026-10-30_10-43-19/summary.txt) · lap: 18.76 ✗ → 18.80 → **18.46** (with `MAX_SPEED` back at 5.5)
 
 | Symptom | Root cause | Fix |
 |---|---|---|
@@ -816,7 +816,7 @@ The MPC code is the same as in M5–M7 (`mpc_node.py` md5 722182ac: `MAX_ACCEL` 
 | `mpc_config.MAX_SPEED` | 4.0 | 5.5 |
 
 ### M1 — Baseline with run recorder
-2026-10-29 · run [19-28-49](mpc/data/2026-10-29_19-28-49/summary.txt) · lap: **18.76 ✗** (3 hits, all at the exit of C1)
+2026-10-29 · run [19-28-49](../mpc/data/2026-10-29_19-28-49/summary.txt) · lap: **18.76 ✗** (3 hits, all at the exit of C1)
 
 Starting point: hand-clicked line from `make_waypoints.py` (v_max 4, a_lat 3, a_accel/a_brake 3).
 MPC: TK 8, DTK 0.1, `MAX_SPEED` 5.5, `MAX_ACCEL` 3, Q [13.5, 13.5, 5.5, 13], R [0.01, 100], Rd [0.01, 100].
@@ -836,7 +836,7 @@ MPC: TK 8, DTK 0.1, `MAX_SPEED` 5.5, `MAX_ACCEL` 3, Q [13.5, 13.5, 5.5, 13], R [
 
 ## Open issues (not milestones)
 
-- **The current files are set up for the real car (race2), not the sim's M14 best.** To get M14 back in the sim: [M14's node](mpc/data/2026-11-01_16-41-55/mpc_node_ran.py), `waypoints/levine_curv.csv` (md5 fe339d18), `model` slip, the sim's `/ego_racecar/odom`, and `pose_offset` 0.
+- **The current files are set up for the real car (race2), not the sim's M14 best.** To get M14 back in the sim: [M14's node](../mpc/data/2026-11-01_16-41-55/mpc_node_ran.py), `waypoints/levine_curv.csv` (md5 fe339d18), `model` slip, the sim's `/ego_racecar/odom`, and `pose_offset` 0.
 - **The race code is in the copy `../jacob_opt_obstacles_restart`** (stop-and-rescan, O7, plus race settings: `MAX_STEER` 0.38, `MAX_ACCEL` 3.3, `MAX_SPEED` 3.3). This folder has `MAX_STEER` 0.35, `MAX_ACCEL` 3.1 and no rescan. Merge the copy back, or make it the main package.
 - **Real car: more acceleration ([C4](#c4--acceleration-ceiling)).** Run `tools/steering_test.py accel` as a baseline; raise the VESC speed ramp in steps (14000 → 20000 ERPM/s) and check "Motor Current Min" / "Battery Current Min" for braking; then set `MAX_ACCEL`, `a_x_max`, `a_brake_max` to ~90 % of what the test measures and change the speed command to `v + a × 0.2`.
 - **Real car: steering gain ([C1](#c1--slow-circle-steering-test)).** Low-speed steering is about 0.89× the command at −0.8. Try −0.89 to −0.91, then rerun the circle test and a clean-lap run before racing on it.
@@ -848,4 +848,4 @@ MPC: TK 8, DTK 0.1, `MAX_SPEED` 5.5, `MAX_ACCEL` 3, Q [13.5, 13.5, 5.5, 13], R [
 - **Real car: VESC safety settings.** On a lost connection the VESC holds the last speed for 1 s and then coasts (app config `timeout_msec` 1000, `timeout_brake_current` 0). Setting the timeout brake current to ~10 A would make it brake instead. "Slow ABS Current Limit" is on (from the template); VESC Tool recommends off. Both the VESC (`m_invert_direction` 1) and the Jetson (negative `speed_to_erpm_gain`) flip motor direction; they cancel correctly, but change both together.
 - **Graded runs use the kinematic model.** `model` defaults to `kinematic`, and only `levine_debug_launch.py` sets it to `slip`. `levine_launch.py` and `spielberg_launch.py` don't set it. To grade with the slip model, change the default in `mpc_node.py` or set it in those launch files.
 - **The graded launch may break on a clean build.** `launch/levine_launch.py` loads `waypoints/levine.csv`, but that file was deleted from the source folder (it's now `waypoints/old/levine_not_curv.csv`). It only runs now because `install/` still has an old copy. Before submitting, restore `levine.csv` or point `track` at the file you want graded.
-- Run [12-17-43](mpc/data/2026-11-01_12-17-43/summary.txt) hit the wall at C3 at 0.3 m/s, on the same line that ran clean in 12-17-02. Not investigated yet.
+- Run [12-17-43](../mpc/data/2026-11-01_12-17-43/summary.txt) hit the wall at C3 at 0.3 m/s, on the same line that ran clean in 12-17-02. Not investigated yet.

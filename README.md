@@ -151,7 +151,7 @@ scans (41 boxes, 0 hits) and simulator batches with random obstacle layouts.
 
 With obstacles, the best run drove 11 laps without a takeover, 10 of them at 11.85–12.1 s; the fastest obstacle lap
 was 10.96 s. How each problem was found is in [decision 10](#10-checkpoint-2-fix-tracking-errors-one-cause-at-a-time),
-and every step, with figures, is in [TUNING_LOG.md](TUNING_LOG.md).
+and every step, with figures, is in [TUNING_LOG.md](plans/TUNING_LOG.md).
 
 ![Tracking error and wall clearance after each fix](figures/r_tracking_progress.png)
 
@@ -198,7 +198,7 @@ flowchart LR
 | Component | What it does | Where |
 |---|---|---|
 | **Controller** | Checkpoint 1: pure pursuit. Checkpoint 2: linear MPC with obstacle detours. Final race: MPPI in JAX on the GPU, planning against the raceline, the map's walls and the opponents ([below](#how-the-controller-works)) | `mppi/`, `mpc/` |
-| **State estimation** | `1A`: an EKF fuses wheel speed and the VESC's gyro, which serves as the motion model for a particle filter that matches LiDAR scans to the map; the rear-axle pose is published predicted to the current time. The checkpoint-2 setup (particle filter alone, `pf`) is one config line away ([ESTIMATOR_SWITCH.md](ESTIMATOR_SWITCH.md)). `1C`: the same chain with an EKF that also uses the commands ([below](#state-estimator-1c-learned-dynamics-after-the-season)) | `state_estimation/`, `particle_filter/` |
+| **State estimation** | `1A`: an EKF fuses wheel speed and the VESC's gyro, which serves as the motion model for a particle filter that matches LiDAR scans to the map; the rear-axle pose is published predicted to the current time. The checkpoint-2 setup (particle filter alone, `pf`) is one config line away ([ESTIMATOR_SWITCH.md](plans/ESTIMATOR_SWITCH.md)). `1C`: the same chain with an EKF that also uses the commands ([below](#state-estimator-1c-learned-dynamics-after-the-season)) | `state_estimation/`, `particle_filter/` |
 | **Racelines** | Minimum-curvature path and speed profile from the map and the car's measured limits ([below](#raceline-optimizer)); a web raceline editor | [min_curv_raceline](https://github.com/JacobBau04/min_curv_raceline), `raceline_UI_f1tenth/`, `mppi_bringup/waypoints/` |
 | **Opponent perception** | A C++ node finds LiDAR clusters that are not part of the map, tracks up to three cars and estimates each one's position and speed along the track; a predictor extends each path 2 s ahead ([mppi/PERCEPTION.md](mppi/PERCEPTION.md)) | `mppi/scripts/` |
 | **Vehicle models and system ID** | Kinematic, single-track and Magic Formula tyre models, fitted to logged race-track driving | `mppi/scripts/dynamics_models/`, `mppi/tools/tyre_fit*.py`, `system_id/` |
@@ -581,7 +581,7 @@ a time:
   the VESC's ramp, not the motor. These measurements, and the run recorder and analysis tools built that week, carried
   over to the final race.
 
-Every step is in [TUNING_LOG.md](TUNING_LOG.md), with the run that proves it.
+Every step is in [TUNING_LOG.md](plans/TUNING_LOG.md), with the run that proves it.
 
 ---
 
@@ -784,17 +784,18 @@ Raceline file names encode the optimizer settings: `race3_final_s36_m40_mu32_v50
 | `mppi_debug/`, `side_patches/` | debugging tools and small patches |
 | `figures/` | figures used in the docs |
 | `media/` | photos of the car and videos of the final race |
-| `docs/` | plans and the original course lab handout |
+| `docs/` | the EKF₂ plan and the original course lab handout |
+| `plans/` | working notes from the season: tuning log, change logs, plans, reports and old run instructions |
 
 More documentation:
 - [docs/EKF2_PLAN.md](docs/EKF2_PLAN.md): state estimator 2 (EKF₂ with a redundant IMU), planned
-- [TUNING_LOG.md](TUNING_LOG.md): checkpoint-2 MPC tuning log (sim, then the checkpoint 1 and 2 tracks); every milestone with its evidence
-- [CHANGES_12_4.md](CHANGES_12_4.md): final-race code changes from 2026-12-04 on (problem, change, why, test)
+- [plans/TUNING_LOG.md](plans/TUNING_LOG.md): checkpoint-2 MPC tuning log (sim, then the checkpoint 1 and 2 tracks); every milestone with its evidence
+- [plans/CHANGES_12_4.md](plans/CHANGES_12_4.md): final-race code changes from 2026-12-04 on (problem, change, why, test)
 - [mppi/GPU_README.md](mppi/GPU_README.md): GPU setup and results
-- [ESTIMATOR_SWITCH.md](ESTIMATOR_SWITCH.md), [state_estimation/README.md](state_estimation/README.md): estimators
+- [plans/ESTIMATOR_SWITCH.md](plans/ESTIMATOR_SWITCH.md), [state_estimation/README.md](state_estimation/README.md): estimators
 - [mppi/PERCEPTION.md](mppi/PERCEPTION.md): opponent detection and prediction
-- [FRENET_REPORT.md](FRENET_REPORT.md), [SIM_TO_REAL_NOTES.md](SIM_TO_REAL_NOTES.md),
-  [MIN_TIME_RACELINE_PLAN.md](MIN_TIME_RACELINE_PLAN.md)
+- [plans/FRENET_REPORT.md](plans/FRENET_REPORT.md), [plans/SIM_TO_REAL_NOTES.md](plans/SIM_TO_REAL_NOTES.md),
+  [plans/MIN_TIME_RACELINE_PLAN.md](plans/MIN_TIME_RACELINE_PLAN.md)
 
 ---
 
