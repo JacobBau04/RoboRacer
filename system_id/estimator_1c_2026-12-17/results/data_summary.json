@@ -1,0 +1,16 @@
+{
+ "dev_runs_listed": 29,
+ "dev_runs_with_pieces": 23,
+ "dev_pieces": 724,
+ "dev_scored_min": 30.166666666666668,
+ "dev_vmax": 5.461753731343284,
+ "test_runs": [
+  "2026-12-06_11-26-53",
+  "2026-12-06_16-43-42",
+  "2026-12-06_19-07-41"
+ ],
+ "test_pieces": 147,
+ "test_scored_min": 6.125,
+ "test_vmax": 5.657882462686567,
+ "race_pieces": 54
+}

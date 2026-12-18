@@ -1,4 +1,19 @@
-# 1C: shadow EKF with a = kp (v_cmd - v) from the speed command. Not on the car yet: needs the car speed model
-# (state_estimation/shadow_accel.py still uses the sim's controller) and a node.
-available: false
-reason: "1C needs the car speed model in shadow_accel.py and a live node; it only runs offline for now."
+# 1C: sensor_prep -> ekf1c (EKF with the commands the car received, fitted speed loop + tyre model + residual
+# network; config/ekf1c.yaml) -> particle filter (scan mode) -> state_assembler -> /state_estimate.
+# Same chain and outputs as 1A with robot_localization's ekf1 replaced by ekf1c. Chosen on 2026-12-17 from 12
+# estimators compared on race-day data (system_id/estimator_1c_2026-12-17/). Not driven on the car yet.
+# (Until 2026-12-17 "1C" was the offline-only shadow EKF with the simulator's speed controller, shadow_accel.py.)
+available: true
+assembler_ekf_topic: /ekf1c/odometry
+# Particle filter motion prior. /ekf1c/odometry: one EKF for everything, ekf1 is not started.
+# /ekf1/odometry: keep 1A's prior (ekf1 is started too), so only the assembler changes: a smaller first step on the car.
+pf_odometry_topic: /ekf1c/odometry
+mpc:
+  pose_topic: /state_estimate
+  pose_offset: 0.0
+  delay_comp: 0.14
+mppi:
+  pose_topic: /state_estimate
+  pose_offset: 0.0               # /state_estimate is the rear axle
+  delay_comp: 0.14               # as 1A: the assembler removes the localization delay the same way
+  detector_laser_x_offset: 0.27  # the pose is the rear axle; the LiDAR is 0.27 m ahead

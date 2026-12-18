@@ -4,8 +4,9 @@
   <name>state_estimation</name>
   <version>0.1.0</version>
   <description>Switchable state estimation for the RoboRacer MPC: race (particle filter on /odom, as raced in race 2),
-    1A (robot_localization EKF + scan-triggered particle filter + latency-compensating assembler), 1B (shadow EKF).
-    One setting (ESTIMATOR in launch/estimation_launch.py) picks the estimator.</description>
+    1A (robot_localization EKF + scan-triggered particle filter + latency-compensating assembler), 1B (shadow EKF),
+    1C (ekf1c: EKF with the commands, a fitted speed loop and tyre model and a residual network).
+    One setting (estimator: in the MPPI config file) picks the estimator.</description>
   <maintainer email="noreply@example.com">Jacob Bauman</maintainer>
   <license>MIT</license>
   <exec_depend>rclpy</exec_depend>
@@ -17,6 +18,8 @@
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>state_estimation_msgs</exec_depend>
   <exec_depend>robot_localization</exec_depend>
+  <exec_depend>vesc_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
   <exec_depend>particle_filter</exec_depend>
   <exec_depend>nav2_map_server</exec_depend>
   <exec_depend>nav2_lifecycle_manager</exec_depend>
