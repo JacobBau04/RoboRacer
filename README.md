@@ -7,7 +7,7 @@ Penn ESE 6150 (F1TENTH / RoboRacer), Group 12, fall 2026. **4th of 14 teams over
 This repository holds the software that raced our 1/10-scale car autonomously. The car was tested at two checkpoints
 (2026-10-07 and 2026-11-04), and the season ended in the final race (2026-12-06), head-to-head against other cars. The
 final controller is a **Model Predictive Path Integral (MPPI) planner that runs 4096 sampled trajectories per plan on
-the car's Jetson GPU**. Around it are a state estimator (an EKF with fitted tyre parameters, a residual dynamics neural
+the car's Jetson GPU**. Around it are a state estimator (an EKF with fitted tire parameters, a residual dynamics neural
 network and a particle filter), LiDAR opponent detection and prediction, a minimum-curvature raceline optimizer, a car
 tuned from its own measured limits, and the recording and analysis tools used to tune all of it on the real car.
 
@@ -43,19 +43,19 @@ added:
   ([decision 2](#2-anchor-speed-commands-to-the-previous-command-not-the-measurement)). Steering noise scaled with
   curvature plus delay compensation, which stopped a ~1 Hz weave on the straight (heading error 11.1° → 5.4° RMS,
   [decision 3](#3-damp-the-weave-with-curvature-scaled-sampling-noise-not-a-more-accurate-delay-model)).
-- **State estimator with learned dynamics.** An EKF predicts the car's motion from the drive commands, with tyre
+- **State estimator with learned dynamics.** An EKF predicts the car's motion from the drive commands, with tire
   parameters fitted to our car. A small neural network corrects what that physics misses (the residual dynamics), and a
   particle filter places the car on the map from LiDAR scans. On held-out race-day logs, the heading error 200 ms ahead
   in corners is **1.15°, against 5.06°** for the simpler EKF we raced with, and the speed error 60 ms ahead is 24.6 mm/s
-  against 80.9. It was finished after the final race and has not driven the car yet ([details](#state-estimator-ekf-with-fitted-tyres-and-a-residual-dynamics-network)).
+  against 80.9. It was finished after the final race and has not driven the car yet ([details](#state-estimator-ekf-with-fitted-tires-and-a-residual-dynamics-network)).
 - **Opponent perception.** A C++ LiDAR detector tracks up to three cars, a predictor extends their paths, and MPPI
   keeps a bubble around each prediction.
 - **Racelines built from measured limits.** A minimum-curvature [raceline optimizer](#raceline-optimizer) fast
   enough to regenerate a line between runs, which mattered once braking, not the path, was found to limit lap time
   ([decision 6](#6-raise-top-speed-one-measured-step-at-a-time)).
 - **A tuned car.** Grip, acceleration, braking, top speed, steering and delay all measured; VESC tuned from those
-  measurements; bigger tyres with about 10 % more braking grip ([hardware](#changes-to-the-car)).
-- **Vehicle model fitted to the car.** Single-track tyre stiffnesses and yaw inertia fitted to 10 race-track runs,
+  measurements; bigger tires with about 10 % more braking grip ([hardware](#changes-to-the-car)).
+- **Vehicle model fitted to the car.** Single-track tire stiffnesses and yaw inertia fitted to 10 race-track runs,
   which halved the 1-second heading prediction error in corners ([decision 8](#8-fit-the-vehicle-model-to-logged-driving)).
 
 Over the last two days, the best lap on the 66 m final-race track went from **24.6 s to 19.84 s** as top speed was
@@ -72,7 +72,7 @@ raised one measured step at a time from 3 to 5.2 m/s.
 4. [Hardware](#hardware)
 5. [How the controller works](#how-the-controller-works)
 6. [Raceline optimizer](#raceline-optimizer)
-7. [State estimator: EKF with fitted tyres and a residual dynamics network](#state-estimator-ekf-with-fitted-tyres-and-a-residual-dynamics-network)
+7. [State estimator: EKF with fitted tires and a residual dynamics network](#state-estimator-ekf-with-fitted-tires-and-a-residual-dynamics-network)
 8. [Engineering decisions](#engineering-decisions)
 9. [What to work on next](#what-to-work-on-next)
 10. [Build and run](#build-and-run)
@@ -158,9 +158,9 @@ and every step, with figures, is in [TUNING_LOG.md](plans/TUNING_LOG.md).
 
 | | Value | How |
 |---|---|---|
-| Grip (friction coefficient) | μ ≥ 0.40 | 3.96–4.17 m/s² held sideways for 0.5 s (wheel speed × gyro and accelerometer agree); circle tests gave μ ≥ 0.39 and were ended by the room, not the tyres |
+| Grip (friction coefficient) | μ ≥ 0.40 | 3.96–4.17 m/s² held sideways for 0.5 s (wheel speed × gyro and accelerometer agree); circle tests gave μ ≥ 0.39 and were ended by the room, not the tires |
 | Acceleration | 3.2 → 3.99 → 4.71 m/s² | as the VESC speed ramp was raised 14000 → 17500 → 21000 ERPM/s (wheel speed) |
-| Braking from 4 m/s | 2.89 → 2.21 m (wheel speed) | the tyres slip 12–15 % (wheel speed vs IMU), so the real distance is about 2.4–2.5 m |
+| Braking from 4 m/s | 2.89 → 2.21 m (wheel speed) | the tires slip 12–15 % (wheel speed vs IMU), so the real distance is about 2.4–2.5 m |
 | Top speed | peak 6.20 m/s at a 6.0 m/s command | still accelerating when the room ran out, after raising the VESC's ERPM limit start 0.8 → 0.95 (at 0.8 it held 5.18 m/s) |
 | Steering | real angle = 1.03 × command + 0.003 rad | automated steering-map runs (forward arcs, rms 0.007 rad); left limit ≈ 0.38 rad at the servo clip, right ≈ 0.46 rad |
 | Command → yaw-rate delay | about 0.12 s | cross-correlation of `/drive` and the gyro over 7 runs |
@@ -178,10 +178,10 @@ flowchart LR
     end
     subgraph Estimation["State estimation"]
         N["Residual dynamics<br/>neural network"]
-        E["EKF<br/>fitted tyre parameters,<br/>predicts from the drive commands"]
+        E["EKF<br/>fitted tire parameters,<br/>predicts from the drive commands"]
         PF["Particle filter<br/>LiDAR scan matching"]
         A["state_assembler<br/>rear-axle pose, predicted to now"]
-        N -->|corrects the prediction| E
+        N -->|corrects for unmodeled dynamics| E
         E -->|motion model| PF
         E --> A
         PF --> A
@@ -193,6 +193,9 @@ flowchart LR
     subgraph Offline["Before the run"]
         O["Minimum-curvature<br/>raceline optimizer"] --> R["Raceline<br/>path + speed profile"]
     end
+    subgraph Control
+        M["MPPI planner<br/>JAX on the GPU, 4096 rollouts"] -->|/drive| X["VESC<br/>motor + steering servo"]
+    end
     W --> E
     I --> E
     L --> PF
@@ -201,7 +204,6 @@ flowchart LR
     DT --> M
     PR -->|/opponents/predicted_path_i| M
     R --> M
-    M["MPPI planner<br/>JAX on the GPU, 4096 rollouts"] -->|/drive| X["VESC<br/>motor + steering servo"]
     style DT fill:none,stroke:none
 ```
 
@@ -212,11 +214,11 @@ recorded race-day data, but it has not driven the car yet.
 | Component | What it does | Where |
 |---|---|---|
 | **Controller** | Checkpoint 1: pure pursuit. Checkpoint 2: linear MPC with obstacle detours. Final race: MPPI in JAX on the GPU, planning against the raceline, the map's walls and the opponents ([below](#how-the-controller-works)) | `mppi/`, `mpc/` |
-| **State estimation** | An EKF with fitted tyre parameters predicts the car's motion from the drive commands and corrects it with wheel speed and gyro. A residual dynamics neural network corrects the EKF's prediction. A particle filter matches LiDAR scans to the map, with the EKF as its motion model. `state_assembler` turns these into one rear-axle pose, predicted to the current time ([below](#state-estimator-ekf-with-fitted-tyres-and-a-residual-dynamics-network)). Estimators are switched in one config line ([ESTIMATOR_SWITCH.md](plans/ESTIMATOR_SWITCH.md)) | `state_estimation/`, `particle_filter/`, `system_id/estimator_1c_2026-12-17/` |
+| **State estimation** | An EKF with fitted tire parameters predicts the car's motion from the drive commands and corrects it with wheel speed and gyro. A residual dynamics neural network corrects the EKF's prediction. A particle filter matches LiDAR scans to the map, with the EKF as its motion model. `state_assembler` turns these into one rear-axle pose, predicted to the current time ([below](#state-estimator-ekf-with-fitted-tires-and-a-residual-dynamics-network)). Estimators are switched in one config line ([ESTIMATOR_SWITCH.md](plans/ESTIMATOR_SWITCH.md)) | `state_estimation/`, `particle_filter/`, `system_id/estimator_1c_2026-12-17/` |
 | **Racelines** | Minimum-curvature path and speed profile from the map and the car's measured limits ([below](#raceline-optimizer)); a web raceline editor | [min_curv_raceline](https://github.com/JacobBau04/min_curv_raceline), `raceline_UI_f1tenth/`, `mppi_bringup/waypoints/` |
 | **Opponent perception** | A C++ node finds LiDAR clusters that are not part of the map, tracks up to three cars and estimates each one's position and speed along the track; a predictor extends each path 2 s ahead ([mppi/PERCEPTION.md](mppi/PERCEPTION.md)) | `mppi/scripts/` |
-| **Vehicle models and system ID** | Kinematic, single-track and Magic Formula tyre models, fitted to logged race-track driving | `mppi/scripts/dynamics_models/`, `mppi/tools/tyre_fit*.py`, `system_id/` |
-| **Car hardware and tuning** | VESC tuning, tyres, suspension, steering calibration, measured limits ([below](#changes-to-the-car)) | car config (see [Build and run](#build-and-run)) |
+| **Vehicle models and system ID** | Kinematic, single-track and Magic Formula tire models, fitted to logged race-track driving | `mppi/scripts/dynamics_models/`, `mppi/tools/tyre_fit*.py`, `system_id/` |
+| **Car hardware and tuning** | VESC tuning, tires, suspension, steering calibration, measured limits ([below](#changes-to-the-car)) | car config (see [Build and run](#build-and-run)) |
 | **ROS 2 integration and safety** | ROS 2 Jazzy nodes and launch files tying it together; every command passes through `ackermann_mux`, where the operator holds a joystick button for autonomy and any other input takes over | `mppi/launch/`, `mppi_bringup/` |
 | **Testing and data tools** | Multi-car simulation, closed-loop and unit tests, a run recorder that saves the bag, config and code of every run, and analysis scripts | `mppi/tools/`, `mppi/test/` |
 
@@ -236,7 +238,7 @@ recorded race-day data, but it has not driven the car yet.
 - **Controller: MPPI instead of the checkpoint-2 MPC.** The linear MPC solves a convex problem around a linearized
   kinematic model. That is fast, and it was enough to follow a line past static boxes. Racing other cars needs costs
   that are not convex: walls read straight from the map, a bubble around each opponent's predicted path, and a
-  nonlinear tyre model. MPPI only simulates sampled control sequences and scores them, so any model and any cost fit.
+  nonlinear tire model. MPPI only simulates sampled control sequences and scores them, so any model and any cost fit.
   The price is compute, which is why the rollouts moved to the GPU. Tracking costs are measured in the track's Frenet
   frame (along and across the raceline). The planner starts from where the car will be once its command takes effect,
   not where it was last seen, because the car responds about 0.12 s after a steering command.
@@ -244,10 +246,10 @@ recorded race-day data, but it has not driven the car yet.
   only at the LiDAR's 15 Hz, and its answer is already old when it arrives. Wheel speed and gyro arrive at 50 Hz but
   drift. So an EKF fuses the fast sensors and serves as the particle filter's motion model, and the assembler moves the
   latest map pose forward to "now" with the EKF. The planner gets a current pose at 25 Hz. The EKF predicts from the
-  drive commands with tyre parameters fitted to our car, because our first version (`1A`) ignored the commands and its
+  drive commands with tire parameters fitted to our car, because our first version (`1A`) ignored the commands and its
   heading was 5° off after 200 ms in corners. A fitted physics model behaves sensibly outside the data it was fitted on;
   a network may not. So the network only corrects the physics, its output is bounded, and we kept it because it improves
-  the heading inside the filter by more than the spread between training seeds ([details](#state-estimator-ekf-with-fitted-tyres-and-a-residual-dynamics-network)).
+  the heading inside the filter by more than the spread between training seeds ([details](#state-estimator-ekf-with-fitted-tires-and-a-residual-dynamics-network)).
 - **Racelines: minimum curvature, regenerated in under a minute.** Cornering speed is limited by grip and curvature,
   so a convex QP finds the least-curved line the car can steer, and the speed profile uses the car's measured limits.
   A minimum-time line would have been more optimal but too slow to change between runs ([details](#raceline-optimizer)).
@@ -256,7 +258,7 @@ recorded race-day data, but it has not driven the car yet.
   each car keeps its speed along the track and drifts back toward the raceline, and holds stopped cars where they are.
   MPPI gets a 2 s path per car and treats it as a moving obstacle. Scan times are corrected, because the car moves
   noticeably during one LiDAR sweep.
-- **Vehicle models: three levels behind one switch.** Kinematic, single-track and Magic Formula tyres can each be
+- **Vehicle models: three levels behind one switch.** Kinematic, single-track and Magic Formula tires can each be
   selected in the config and compared on the same logged data. Parameters are fitted on logs and checked on runs left
   out of the fit, and a richer model is used only if it predicts better there.
 - **The car: measure before trusting the config.** MPPI's limits, the raceline's speed profile and the estimator's
@@ -294,11 +296,11 @@ recorded race-day data, but it has not driven the car yet.
   motor direction was fixed at the source. The new unit's speed PID, motor detection, speed ramp and sensorless
   start-up were retuned with a scripted speed test: braking rose from 1.5 to 3.7–3.9 m/s² and hard launches stopped
   stalling. Before the final race the speed ramp was raised step by step (14000 → 17500 → 21000 ERPM/s) while measuring
-  acceleration and wheel slip, then set just under the tyres' braking grip. A script that reads back and diffs all 169
+  acceleration and wheel slip, then set just under the tires' braking grip. A script that reads back and diffs all 169
   VESC settings caught two settings that VESC Tool showed but had not written.
 - **Speed scale measured.** A tape-measure test gave 4621 ERPM per m/s (±0.25 %); the config value had been 5.9 % off.
-  It was measured again after the tyre change (4288).
-- **Bigger tyres.** 4.0 in → 4.25 in diameter on race day. Braking from 4 m/s rose from 4.02 to 4.46 m/s² (IMU), about
+  It was measured again after the tire change (4288).
+- **Bigger tires.** 4.0 in → 4.25 in diameter on race day. Braking from 4 m/s rose from 4.02 to 4.46 m/s² (IMU), about
   10 % more grip.
 - **Lowered suspension.** <!-- TODO: how much, why, and any measured effect -->
 - **Steering calibrated.** The new VESC turned the wheels 25 % further than commanded until its steering gain was
@@ -322,8 +324,8 @@ The planner is in [mppi/scripts/mppi_node.py](mppi/scripts/mppi_node.py). Each p
    shaken on straights but can still explore in corners.
 3. **Roll out** every sequence on the GPU with one of three vehicle models, chosen in the config (`DYN_MODEL`):
    - `kinematic`: the bicycle model;
-   - `st`: single-track with linear, clipped tyres, starting from the measured yaw rate;
-   - `st_mf`: single-track with a Magic Formula tyre (added after the race, not yet driven).
+   - `st`: single-track with linear, clipped tires, starting from the measured yaw rate;
+   - `st_mf`: single-track with a Magic Formula tire (added after the race, not yet driven).
 4. **Score** each rollout: distance and heading error from the raceline (in the track's Frenet frame), speed error,
    wall clearance from the map, and a bubble around each opponent's predicted position.
 5. **Weight and average.** The rollouts are weighted by cost, with the temperature set so a fixed number of samples
@@ -343,12 +345,12 @@ Every raceline the car drove in the final race came from
 generator. The `min_curv_raceline/` folder in this repo is an older snapshot; the current version, with its browser UI,
 is in that repo.
 
-**Why minimum curvature: the dynamics.** In a corner the tyres must supply the sideways acceleration
+**Why minimum curvature: the dynamics.** In a corner the tires must supply the sideways acceleration
 $a_y = v^2 \kappa$, and grip caps it at $\mu g$. So the fastest speed at a point on the line is
 $v = \sqrt{\mu g / |\kappa|}$: halving the curvature raises the cornering speed by about 41 %. Where corners limit lap
 time, the line with the least curvature is close to the fastest. The kinematic bicycle also gives the car's tightest
 turn, $|\kappa| \le \tan\delta_{max} / L$, which becomes a hard constraint, so every line is drivable at the car's real
-steering lock. A gentler line also keeps the tyres nearer the range the planner's tyre model was fitted on.
+steering lock. A gentler line also keeps the tires nearer the range the planner's tire model was fitted on.
 
 **How it works**
 
@@ -392,9 +394,9 @@ measured change per run. A faster minimum-time optimizer is in [What to work on 
 
 ---
 
-## State estimator: EKF with fitted tyres and a residual dynamics network
+## State estimator: EKF with fitted tires and a residual dynamics network
 
-The car's position, heading and speed come from three parts: an EKF with fitted tyre parameters, a residual dynamics
+The car's position, heading and speed come from three parts: an EKF with fitted tire parameters, a residual dynamics
 neural network that corrects the EKF's prediction, and a particle filter that matches LiDAR scans to the map. In the
 code this estimator is called `1C`. The EKF we raced with, `1A`, was the step before it.
 
@@ -409,7 +411,7 @@ offline on race-day logs, one part at a time, and judged each part *inside the f
 1. **Speed model.** Chosen from a ladder of more than ten models by a rule fixed in advance: the simplest model within
    10 % of the best at 60 ms. The speed follows the command through the VESC's speed loop with an acceleration lag, plus
    a slowly drifting bias state for slope, drag and battery (`M6` + bias in the report).
-2. **Fitted tyre parameters.** MPPI's single-track tyre model predicts the yaw rate. The front and rear cornering
+2. **Fitted tire parameters.** MPPI's single-track tire model predicts the yaw rate. The front and rear cornering
    stiffness, yaw inertia, steering delay (87 ms) and steering trim were refit on the development runs. The values the
    team fitted on race day are within 3 %.
 3. **Residual dynamics neural network.** A small multilayer perceptron (11 inputs, two hidden layers of 32) corrects the
@@ -424,8 +426,8 @@ made on 23 development runs. Four-fold cross-validation by run on the developmen
 |---|---|---|---|---|
 | `1A`, as raced | 80.9 mm/s | 5.06° | 3.67 cm | 49.0° / 152 cm |
 | `1A`, noise settings retuned | 39.1 mm/s | 4.94° | 2.70 cm | 48.6° / 155 cm |
-| New EKF, fitted tyres, no network | 24.4 mm/s | 1.54° | 1.00 cm | 3.3° / 16 cm |
-| **Current: new EKF, fitted tyres, residual dynamics network (`1C`)** | 24.6 mm/s | **1.15°** | **0.85 cm** | **2.7° / 11 cm** |
+| New EKF, fitted tires, no network | 24.4 mm/s | 1.54° | 1.00 cm | 3.3° / 16 cm |
+| **Current: new EKF, fitted tires, residual dynamics network (`1C`)** | 24.6 mm/s | **1.15°** | **0.85 cm** | **2.7° / 11 cm** |
 
 **Key findings**
 
@@ -451,7 +453,7 @@ made on 23 development runs. Four-fold cross-validation by run on the developmen
   this model.
 
 **Limits.** The reference is wheel speed and the integrated gyro, so wheel slip is invisible to every score. All data
-is from one day, one track and one set of tyres.
+is from one day, one track and one set of tires.
 
 Study, code and full report: [system_id/estimator_1c_2026-12-17/](system_id/estimator_1c_2026-12-17/README.md).
 The node: [state_estimation/README.md](state_estimation/README.md#estimator-1c-ekf1c).
@@ -520,11 +522,11 @@ measured result. Decisions 1–9 are from the final race; decision 10 is from ch
 ### 5. Measure the car before trusting its configuration
 
 - **Speed:** 42 logged runs showed wheel odometry reading 5.9 % high. A tape-measure test gave 4621 ERPM per m/s
-  (±0.25 %), within 0.2 % of the log estimate. After new tyres on race day it was re-measured (−4288); later that day a
+  (±0.25 %), within 0.2 % of the log estimate. After new tires on race day it was re-measured (−4288); later that day a
   mistaken revert to the old value was caught by the ratio of localized distance to wheel distance (1.08 instead of
   1.02).
 - **Limits:** acceleration, braking and top speed were measured with an automated runner with safety checks (18+
-  passes up to 6.2 m/s). Tyre slip was found from the gap between wheel speed and the IMU (12–15 %) even though the
+  passes up to 6.2 m/s). Tire slip was found from the gap between wheel speed and the IMU (12–15 %) even though the
   VESC's skid flag stayed at 0. Twice a setting shown in VESC Tool had not been written to the VESC; a script that reads
   back and diffs all 169 settings caught both.
 - **Steering:** an automated test measured the real wheel angle from circle arcs two independent ways. It showed the
@@ -557,9 +559,9 @@ measured result. Decisions 1–9 are from the final race; decision 10 is from ch
 ### 8. Fit the vehicle model to logged driving
 
 - **Problem:** in corners MPPI's model predicted the car turning more than it did, so the car ran wide.
-- **Evidence:** fitting the single-track model's tyre stiffnesses and yaw inertia to 10 race-track runs cut the
+- **Evidence:** fitting the single-track model's tire stiffnesses and yaw inertia to 10 race-track runs cut the
   1-second heading prediction error in corners from 0.196 to 0.103 rad (the same in leave-one-run-out checks). A Magic
-  Formula tyre cut it further on held-out runs (0.27 → 0.20 rad and 0.18 → 0.13 rad).
+  Formula tire cut it further on held-out runs (0.27 → 0.20 rad and 0.18 → 0.13 rad).
 - **Decision:** keep all three models behind one config switch (`DYN_MODEL`); tests show the other two models are
   bit-for-bit unchanged by the Magic Formula option.
 - **Status:** the Magic Formula model was fitted on race-day data
@@ -630,7 +632,7 @@ Every step is in [TUNING_LOG.md](plans/TUNING_LOG.md), with the run that proves 
    for the changes we made between runs ([raceline optimizer](#raceline-optimizer)). The plan is to start from
    [global_racetrajectory_optimization](https://github.com/AhmadAmine998/global_racetrajectory_optimization) for a
    more optimal, physics-based optimizer, and make it fast enough to rerun between runs. It needs system ID we do not
-   have yet: mass and centre-of-gravity height (a tilt test), yaw inertia separately from the tyre stiffnesses, the
+   have yet: mass and centre-of-gravity height (a tilt test), yaw inertia separately from the tire stiffnesses, the
    friction circle, and the power and braking limits at speed. The race-day logs cannot show these, because MPPI never
    asked for them.
 
@@ -758,7 +760,7 @@ Most-used switches:
 
 | Setting | Where | Values |
 |---|---|---|
-| `estimator` | config file or launch | `1C` (current: EKF with fitted tyres, residual dynamics network and particle filter; not driven yet), `1A` (the earlier EKF; raced, and still the default in the race config) or `pf` (particle filter alone). Give the same value to both launches |
+| `estimator` | config file or launch | `1C` (current: EKF with fitted tires, residual dynamics network and particle filter; not driven yet), `1A` (the earlier EKF; raced, and still the default in the race config) or `pf` (particle filter alone). Give the same value to both launches |
 | `delay_comp` | config file (top level) | 0.17 s on the GPU car config |
 | `DYN_MODEL` / `dyn_model:=` | config / launch | `kinematic`, `st` (raced), `st_mf` (not driven yet) |
 | `T`, `NODE_MIN_PERIOD_S` | config | 4096 rollouts; 0.075 s minimum period |
@@ -796,9 +798,9 @@ Raceline file names encode the optimizer settings: `race3_final_s36_m40_mu32_v50
 |---|---|
 | `mppi/` | MPPI planner node (JAX), configs, launch files, opponent detector and predictor, run recorder and analysis tools, tests |
 | `mppi_bringup/` | maps and racelines (`waypoints/race3_final/` = final-race track), sim launch files |
-| `state_estimation/`, `state_estimation_msgs/` | the state estimator: EKF with fitted tyres and residual dynamics network (`ekf1c`), `state_assembler`, and the switch to the earlier estimators (`1A`, `pf`) |
+| `state_estimation/`, `state_estimation_msgs/` | the state estimator: EKF with fitted tires and residual dynamics network (`ekf1c`), `state_assembler`, and the switch to the earlier estimators (`1A`, `pf`) |
 | `particle_filter/` | fork of the F1TENTH particle filter used by every estimator |
-| `system_id/` | model fits on race-day data: Magic Formula tyres (`st_mf`), the state estimator study (`estimator_1c_2026-12-17/`), and the race-day signals they use |
+| `system_id/` | model fits on race-day data: Magic Formula tires (`st_mf`), the state estimator study (`estimator_1c_2026-12-17/`), and the race-day signals they use |
 | `residual_dynamics/` | the first residual dynamics study (open loop), a stepping stone to the current network |
 | `mpc/` | the checkpoint-2 linear MPC with obstacle avoidance, and its tools (`run_analysis.py` is shared with MPPI) |
 | `min_curv_raceline/` | older snapshot of the raceline optimizer; the current version is [min_curv_raceline](https://github.com/JacobBau04/min_curv_raceline) |
@@ -827,6 +829,6 @@ More documentation:
 
 | Member | Main contributions |
 |---|---|
-| Jacob Bauman | Real-car bring-up and race code: checkpoint-2 MPC and obstacle avoidance; MPPI on the real car (pose offset, delay compensation, steering limits); GPU MPPI; state estimation (EKF with fitted tyre parameters, residual dynamics neural network, particle filter); vehicle model fits and car-limit measurements; minimum-curvature raceline optimizer, Frenet costs and racelines; run recorder and analysis tools |
-| Simon Higgins | Original MPPI controller in JAX, bring-up packages and Raceline Studio; multi-car simulation; opponent cost modes and kinematic opponent predictor; single-track tyre model option; tuned configurations; two-stage MPPI (on branch `project`) |
+| Jacob Bauman | Real-car bring-up and race code: checkpoint-2 MPC and obstacle avoidance; MPPI on the real car (pose offset, delay compensation, steering limits); GPU MPPI; state estimation (EKF with fitted tire parameters, residual dynamics neural network, particle filter); vehicle model fits and car-limit measurements; minimum-curvature raceline optimizer, Frenet costs and racelines; run recorder and analysis tools |
+| Simon Higgins | Original MPPI controller in JAX, bring-up packages and Raceline Studio; multi-car simulation; opponent cost modes and kinematic opponent predictor; single-track tire model option; tuned configurations; two-stage MPPI (on branch `project`) |
 | Shafaa Munjal | Real-car opponent detection and prediction: scan timing and stationary-object fixes |
