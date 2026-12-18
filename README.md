@@ -182,7 +182,7 @@ flowchart LR
         PF --> A[state_assembler<br/>rear axle, predicted to now]
     end
     subgraph Perception
-        D[t detector C++<br/>up to 3 cars] --> PR[opponent predictor]
+        D[opponent detector C++<br/>up to 3 cars] --> PR[opponent predictor]
     end
     L --> PF
     V --> P
@@ -206,9 +206,7 @@ flowchart LR
 | **ROS 2 integration and safety** | ROS 2 Jazzy nodes and launch files tying it together; every command passes through `ackermann_mux`, where the operator holds a joystick button for autonomy and any other input takes over | `mppi/launch/`, `mppi_bringup/` |
 | **Testing and data tools** | Multi-car simulation, closed-loop and unit tests, a run recorder that saves the bag, config and code of every run, and analysis scripts | `mppi/tools/`, `mppi/test/` |
 
----
-
-**Opponent overtakes.** Our car has the green tail. 
+**Opponent overtakes.** Our car has the green tail.
 
 <table>
   <tr>
@@ -216,6 +214,8 @@ flowchart LR
     <td align="center"><b>Overtake 2</b><br><video src="https://github.com/user-attachments/assets/59d8f59e-bffb-41ec-837a-2a9ecf9d31a9" width="260" controls></video></td>
   </tr>
 </table>
+
+---
 
 ## Why each component is built this way
 
