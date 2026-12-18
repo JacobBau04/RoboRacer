@@ -172,8 +172,9 @@ and every step, with figures, is in [TUNING_LOG.md](plans/TUNING_LOG.md).
 ```mermaid
 flowchart LR
     subgraph Sensors
-        L["SICK TiM LiDAR<br/>scans"]
-        V["VESC<br/>wheel speed + gyro"]
+        W["Odometry<br/>wheel speed"]
+        I["IMU<br/>yaw rate"]
+        L["LiDAR scans"]
     end
     subgraph Estimation["State estimation"]
         N["Residual dynamics<br/>neural network"]
@@ -182,30 +183,31 @@ flowchart LR
         A["state_assembler<br/>rear-axle pose, predicted to now"]
         N -->|corrects the prediction| E
         E -->|motion model| PF
-        N -.->|through the EKF| A
         E --> A
         PF --> A
     end
     subgraph Perception
         D["Opponent state estimation<br/>(up to 3 opponents)"] --> PR["Opponent trajectory<br/>prediction"]
+        D --- DT["/opponents/detection_odom_i"]
     end
     subgraph Offline["Before the run"]
         O["Minimum-curvature<br/>raceline optimizer"] --> R["Raceline<br/>path + speed profile"]
     end
-    V --> E
+    W --> E
+    I --> E
     L --> PF
     L --> D
     A -->|/state_estimate 25 Hz| M
-    D -->|/opponents/detection_odom_i| M
+    DT --> M
     PR -->|/opponents/predicted_path_i| M
     R --> M
     M["MPPI planner<br/>JAX on the GPU, 4096 rollouts"] -->|/drive| X["VESC<br/>motor + steering servo"]
+    style DT fill:none,stroke:none
 ```
 
-The neural network runs inside the EKF's prediction step, so its correction reaches `state_assembler` in the EKF's
-output (dashed arrow). This is the current stack. In the final race a simpler EKF (`1A`) stood in place of the EKF and
-the neural network. The current estimator runs as a ROS node and is tested on recorded race-day data, but it has not
-driven the car yet.
+The neural network runs inside the EKF's prediction step. This is the current stack. In the final race a simpler EKF
+(`1A`) stood in place of the EKF and the neural network. The current estimator runs as a ROS node and is tested on
+recorded race-day data, but it has not driven the car yet.
 
 | Component | What it does | Where |
 |---|---|---|
