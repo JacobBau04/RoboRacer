@@ -19,21 +19,17 @@ and analysis tools used to tune all of it on the real car.
 
 **The final race.** Our car has the green tail.
 
-**Overtake 1**
+<table>
+  <tr>
+    <td align="center"><b>Overtake 1</b><br><video src="[LINK_O1](https://github.com/user-attachments/assets/b7aa3d28-5bcc-4d9b-a3b0-176b68f3ea15)" width="260" controls></video></td>
+    <td align="center"><b>Overtake 2</b><br><video src="[LINK_O2](https://github.com/user-attachments/assets/59d8f59e-bffb-41ec-837a-2a9ecf9d31a9
+)" width="260" controls></video></td>
+  </tr>
+</table>
+
+**Full race** (4 min 5 s, in three parts)
 
 
-
-
-
-
-https://github.com/user-attachments/assets/b7aa3d28-5bcc-4d9b-a3b0-176b68f3ea15
-
-
-
-
-**Overtake 2**
-
-https://github.com/user-attachments/assets/59d8f59e-bffb-41ec-837a-2a9ecf9d31a9
 
 
 **Full race** (4 min)
