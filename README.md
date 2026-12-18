@@ -43,11 +43,12 @@ added:
   ([decision 2](#2-anchor-speed-commands-to-the-previous-command-not-the-measurement)). Steering noise scaled with
   curvature plus delay compensation, which stopped a ~1 Hz weave on the straight (heading error 11.1° → 5.4° RMS,
   [decision 3](#3-damp-the-weave-with-curvature-scaled-sampling-noise-not-a-more-accurate-delay-model)).
-- **State estimator with learned dynamics.** An EKF predicts the car's motion from the drive commands, with tire
-  parameters fitted to our car. A small neural network corrects what that physics misses (the residual dynamics), and a
-  particle filter places the car on the map from LiDAR scans. On held-out race-day logs, the heading error 200 ms ahead
-  in corners is **1.15°, against 5.06°** for the simpler EKF that was its stepping stone, and the speed error 60 ms
-  ahead is 24.6 mm/s against 80.9 ([details](#state-estimator-ekf-with-fitted-tires-and-a-residual-dynamics-network)).
+- **State estimator with learned dynamics.** Using recordings from race day, we built a new state estimator that cuts
+  the heading error in corners by **77 %** compared with `1A`, its stepping stone. We've tested it on hardware and it
+  works for solo laps, but we haven't raced with it yet. We will race with it in our next race. It combines an EKF that
+  predicts from the drive commands with tire parameters fitted to our car, a small neural network that corrects what
+  that physics misses (the residual dynamics), and a particle filter that places the car on the map from LiDAR scans.
+  The heading error is 1.15° against 5.06°, 200 ms ahead, on held-out race-day recordings ([details](#state-estimator-ekf-with-fitted-tires-and-a-residual-dynamics-network)).
 - **Opponent perception.** A C++ LiDAR detector tracks up to three cars, a predictor extends their paths, and MPPI
   keeps a bubble around each prediction.
 - **Racelines built from measured limits.** A minimum-curvature [raceline optimizer](#raceline-optimizer) fast
@@ -393,9 +394,8 @@ measured change per run. A faster minimum-time optimizer is in [What to work on 
 ## State estimator: EKF with fitted tires and a residual dynamics network
 
 The car's position, heading and speed come from three parts: an EKF with fitted tire parameters, a residual dynamics
-neural network that corrects the EKF's prediction, and a particle filter that matches LiDAR scans to the map. This is
-the state estimator in our current racing stack, called `1C` in the code. A simpler EKF, `1A`, was the stepping stone to
-it.
+neural network that corrects the EKF's prediction, and a particle filter that matches LiDAR scans to the map. It is
+called `1C` in the code. A simpler EKF, `1A`, was the stepping stone to it.
 
 **Why 1A was not enough.** 1A's EKF assumes constant acceleration and constant yaw rate, and ignores the commands we
 send. Between two 20 ms sensor readings that hardly matters. But the estimator often has to predict further ahead:
@@ -443,13 +443,14 @@ made on 23 development runs. Four-fold cross-validation by run on the developmen
 
 **Status.**
 - It runs as a ROS node (`ekf1c`), selected with `estimator: 1C`.
+- It has been tested on the car and works for solo laps. It has not raced yet; we will race with it in our next race.
 - Offline, the node reproduces the evaluated filter to 1e-13 on all 724 development pieces, and all 35 race-day runs
   (174 min) replay through it without a failure.
 - MPPI's own delay step still uses a kinematic model, so the 200 ms gains reach the controller only once that step uses
   this model.
 
-**Limits.** The reference is wheel speed and the integrated gyro, so wheel slip is invisible to every score. All data
-is from one day, one track and one set of tires.
+**Limits.** The reference is wheel speed and the integrated gyro, so wheel slip is invisible to every score. The data
+behind these numbers is from one day, one track and one set of tires.
 
 Study, code and full report: [state estimator study](system_id/estimator_1c_2026-12-17/README.md).
 The node: [state_estimation/README.md](state_estimation/README.md#estimator-1c-ekf1c).
