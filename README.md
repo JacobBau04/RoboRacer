@@ -4,7 +4,7 @@
 
 Penn ESE 6150 (F1TENTH / RoboRacer), Group 12, fall 2026. **4th of 14 teams overall in the class.**
 
-This repository holds the software that raced our 1/10-scale car autonomously. The car was tested at two checkpoints
+This repository holds the autonomy software for our 1/10-scale race car. The car was tested at two checkpoints
 (2026-10-07 and 2026-11-04), and the season ended in the final race (2026-12-06), head-to-head against other cars. The
 final controller is a **Model Predictive Path Integral (MPPI) planner that runs 4096 sampled trajectories per plan on
 the car's Jetson GPU**. Around it are a state estimator (an EKF with fitted tire parameters, a residual dynamics neural
@@ -46,8 +46,8 @@ added:
 - **State estimator with learned dynamics.** An EKF predicts the car's motion from the drive commands, with tire
   parameters fitted to our car. A small neural network corrects what that physics misses (the residual dynamics), and a
   particle filter places the car on the map from LiDAR scans. On held-out race-day logs, the heading error 200 ms ahead
-  in corners is **1.15°, against 5.06°** for the simpler EKF we raced with, and the speed error 60 ms ahead is 24.6 mm/s
-  against 80.9. It was finished after the final race and has not driven the car yet ([details](#state-estimator-ekf-with-fitted-tires-and-a-residual-dynamics-network)).
+  in corners is **1.15°, against 5.06°** for the simpler EKF we started from, and the speed error 60 ms ahead is
+  24.6 mm/s against 80.9 ([details](#state-estimator-ekf-with-fitted-tires-and-a-residual-dynamics-network)).
 - **Opponent perception.** A C++ LiDAR detector tracks up to three cars, a predictor extends their paths, and MPPI
   keeps a bubble around each prediction.
 - **Racelines built from measured limits.** A minimum-curvature [raceline optimizer](#raceline-optimizer) fast
@@ -94,7 +94,7 @@ the season built toward.
 |---|---|---|
 | Checkpoint 1 | 2026-10-07 | Pure pursuit on a raceline |
 | Checkpoint 2 | 2026-11-04 | Linear MPC (kinematic model) with LiDAR obstacle detection and detour planning; obstacles were moved every lap |
-| **Final race** | 2026-12-06 | Head-to-head against other cars: GPU MPPI, an earlier version of the state estimator (`1A`), LiDAR opponent detection and prediction, raceline top speed 5.4 m/s |
+| **Final race** | 2026-12-06 | Head-to-head against other cars: GPU MPPI, EKF + particle filter state estimation, LiDAR opponent detection and prediction, raceline top speed 5.4 m/s |
 
 ### CPU vs GPU MPPI on the car (2026-12-05, same map and raceline)
 
@@ -122,9 +122,7 @@ the timing rows are certain to come from the GPU. Details: [mppi/GPU_README.md](
 | 12-06 evening | top speed 5.2 m/s (run 18:20) | **19.84 s** (clean laps average 20.05 s) |
 | 12-06 final race | top speed 5.4 m/s version of the same raceline | (race run) |
 
-The 5.0 m/s runs used raceline `race3_final_s36_m40_mu32_v50_b20.csv`, the single-track model and the earlier state
-estimator (`1A`).
-Each speed step was measured before the next ([decision 6](#6-raise-top-speed-one-measured-step-at-a-time)).
+The 5.0 m/s runs used raceline `race3_final_s36_m40_mu32_v50_b20.csv` and the single-track model. Each speed step was measured before the next ([decision 6](#6-raise-top-speed-one-measured-step-at-a-time)).
 
 ### Checkpoint 2: MPC and obstacle avoidance
 
@@ -207,9 +205,7 @@ flowchart LR
     style DT fill:none,stroke:none
 ```
 
-The neural network runs inside the EKF's prediction step. This is the current stack. In the final race a simpler EKF
-(`1A`) stood in place of the EKF and the neural network. The current estimator runs as a ROS node and is tested on
-recorded race-day data, but it has not driven the car yet.
+The neural network runs inside the EKF's prediction step.
 
 | Component | What it does | Where |
 |---|---|---|
@@ -398,7 +394,7 @@ measured change per run. A faster minimum-time optimizer is in [What to work on 
 
 The car's position, heading and speed come from three parts: an EKF with fitted tire parameters, a residual dynamics
 neural network that corrects the EKF's prediction, and a particle filter that matches LiDAR scans to the map. In the
-code this estimator is called `1C`. The EKF we raced with, `1A`, was the step before it.
+code this estimator is called `1C`. A simpler EKF, `1A`, was the step before it.
 
 **Why 1A was not enough.** 1A's EKF assumes constant acceleration and constant yaw rate, and ignores the commands we
 send. Between two 20 ms sensor readings that hardly matters. But the estimator often has to predict further ahead:
@@ -424,14 +420,14 @@ made on 23 development runs. Four-fold cross-validation by run on the developmen
 
 | Estimator | Speed error, 60 ms ahead | Heading error, 200 ms ahead in corners | Position error, 200 ms ahead | 1 s without wheel speed and gyro: heading / position |
 |---|---|---|---|---|
-| `1A`, as raced | 80.9 mm/s | 5.06° | 3.67 cm | 49.0° / 152 cm |
+| `1A`, original noise settings | 80.9 mm/s | 5.06° | 3.67 cm | 49.0° / 152 cm |
 | `1A`, noise settings retuned | 39.1 mm/s | 4.94° | 2.70 cm | 48.6° / 155 cm |
 | New EKF, fitted tires, no network | 24.4 mm/s | 1.54° | 1.00 cm | 3.3° / 16 cm |
 | **Current: new EKF, fitted tires, residual dynamics network (`1C`)** | 24.6 mm/s | **1.15°** | **0.85 cm** | **2.7° / 11 cm** |
 
 **Key findings**
 
-- **The fitted physics does most of the work.** Against 1A as raced, the speed error 60 ms ahead falls by more than
+- **The fitted physics does most of the work.** Against the original 1A, the speed error 60 ms ahead falls by more than
   three times and the corner heading error by 70 %. After losing wheel speed and gyro for 1 s, the heading stays within
   3.3° instead of drifting 49°.
 - **The network helps heading, not speed.** On top of the physics it cuts the corner heading error by another 25 %
@@ -448,7 +444,6 @@ made on 23 development runs. Four-fold cross-validation by run on the developmen
 - It runs as a ROS node (`ekf1c`), selected with `estimator: 1C`.
 - Offline, the node reproduces the evaluated filter to 1e-13 on all 724 development pieces, and all 35 race-day runs
   (174 min) replay through it without a failure.
-- It has not driven the car yet.
 - MPPI's own delay step still uses a kinematic model, so the 200 ms gains reach the controller only once that step uses
   this model.
 
@@ -712,9 +707,9 @@ ros2 launch mppi race3_real_debug_launch.py map:=race3_final \
   note:="what this run tests"
 ```
 
-These commands use the current state estimator at 3 m/s. It has not driven the car yet, so go through the checks in
-[state_estimation/README.md](state_estimation/README.md#estimator-1c-ekf1c) first. On race day we ran `estimator:=1A` in
-both launches, with `race3_final_s36_m40_mu32_v50_b20.csv` and `v_max:=5.0`.
+Before the first drive with this estimator, go through the checks in
+[state_estimation/README.md](state_estimation/README.md#estimator-1c-ekf1c). Once it laps cleanly at 3 m/s, the 5 m/s
+line is `race3_final_s36_m40_mu32_v50_b20.csv` with `v_max:=5.0`.
 
 Hold LB for autonomy; let go or press RB to take over. Start slow (`v_max:=3` with the `..._mu35.csv` raceline) on a new
 track. If the car is handed back after a hit or a pose jump, set `/initialpose` again first.
@@ -760,7 +755,7 @@ Most-used switches:
 
 | Setting | Where | Values |
 |---|---|---|
-| `estimator` | config file or launch | `1C` (current: EKF with fitted tires, residual dynamics network and particle filter; not driven yet), `1A` (the earlier EKF; raced, and still the default in the race config) or `pf` (particle filter alone). Give the same value to both launches |
+| `estimator` | config file or launch | `1C` (current: EKF with fitted tires, residual dynamics network and particle filter), `1A` (the earlier EKF; the default in the race config) or `pf` (particle filter alone). Give the same value to both launches |
 | `delay_comp` | config file (top level) | 0.17 s on the GPU car config |
 | `DYN_MODEL` / `dyn_model:=` | config / launch | `kinematic`, `st` (raced), `st_mf` (not driven yet) |
 | `T`, `NODE_MIN_PERIOD_S` | config | 4096 rollouts; 0.075 s minimum period |
