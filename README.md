@@ -17,41 +17,26 @@ and analysis tools used to tune all of it on the real car.
   <img src="media/car_hero.jpg" alt="Our 1/10-scale RoboRacer car: SICK LiDAR at the front, Jetson Orin Nano in the middle" width="640">
 </p>
 
+
+
 **The final race.** Our car has the green tail.
 
 <table>
   <tr>
-    <td align="center"><b>Overtake 1</b><br><video src="[LINK_O1](https://github.com/user-attachments/assets/b7aa3d28-5bcc-4d9b-a3b0-176b68f3ea15)" width="260" controls></video></td>
-    <td align="center"><b>Overtake 2</b><br><video src="[LINK_O2](https://github.com/user-attachments/assets/59d8f59e-bffb-41ec-837a-2a9ecf9d31a9
-)" width="260" controls></video></td>
+    <td align="center"><b>Overtake 1</b><br><video src="https://github.com/user-attachments/assets/b7aa3d28-5bcc-4d9b-a3b0-176b68f3ea15" width="260" controls></video></td>
+    <td align="center"><b>Overtake 2</b><br><video src="https://github.com/user-attachments/assets/59d8f59e-bffb-41ec-837a-2a9ecf9d31a9" width="260" controls></video></td>
   </tr>
 </table>
 
 **Full race** (4 min 5 s, in three parts)
 
-
-https://github.com/user-attachments/assets/d2e8afd2-399d-47d7-9084-2c453f73f96b
-
-
-
-https://github.com/user-attachments/assets/bc0600c8-3f3c-4535-a0b5-972a2b2eea3b
-
-
-
-https://github.com/user-attachments/assets/122e9517-32c3-47d6-ae4b-7e26424eff33
-
-
 <table>
   <tr>
-    <td align="center"><b>Part 1</b> (0:00–1:22)<br><video src="LINK_P1" width="200" controls></video></td>
-    <td align="center"><b>Part 2</b> (1:22–2:43)<br><video src="LINK_P2" width="200" controls></video></td>
-    <td align="center"><b>Part 3</b> (2:43–4:05)<br><video src="LINK_P3" width="200" controls></video></td>
+    <td align="center"><b>Part 1</b> (0:00–1:22)<br><video src="https://github.com/user-attachments/assets/d2e8afd2-399d-47d7-9084-2c453f73f96b" width="200" controls></video></td>
+    <td align="center"><b>Part 2</b> (1:22–2:43)<br><video src="https://github.com/user-attachments/assets/bc0600c8-3f3c-4535-a0b5-972a2b2eea3b" width="200" controls></video></td>
+    <td align="center"><b>Part 3</b> (2:43–4:05)<br><video src="https://github.com/user-attachments/assets/122e9517-32c3-47d6-ae4b-7e26424eff33" width="200" controls></video></td>
   </tr>
 </table>
-
-
-
-**Full race** (4 min)
 
 
 
