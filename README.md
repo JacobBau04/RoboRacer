@@ -292,7 +292,7 @@ to the car, so the prediction knows what the car was just told to do.
 | Software | Ubuntu, ROS 2 Jazzy, Python 3.12, JAX 0.7.2 with the CUDA 13 plugin |
 
 <p align="center">
-  <img src="media/car_labeled.jpg" alt="The car from above with labels: SICK LiDAR at the front, Jetson Orin Nano, power board and VESC" width="640">
+  <img src="media/car_labeled.jpg" alt="The car from above with labels: LiDAR at the front, Jetson Orin Nano, power board and VESC" width="640">
   <br><em>The car from above, front at the left.</em>
 </p>
 
@@ -337,9 +337,42 @@ The planner is in [mppi/scripts/mppi_node.py](mppi/scripts/mppi_node.py). Each p
 5. **Weight and average.** The rollouts are weighted by cost, with the temperature set so a fixed number of samples
    count (effective sample size). The first command of the weighted average goes to `/drive`.
 
+**The math.** Sample $k$ of $K = 4096$ is the shifted previous plan $\bar{u}$ plus random noise, clipped to what the
+car can do. It covers $H = 20$ steps of 0.1 s:
+
+```math
+u_t^{k} = \mathrm{clip}\left(\bar{u}_t + \varepsilon_t^{k}\right), \qquad \varepsilon_t^{k} \sim \mathcal{N}(0, \Sigma_t)
+```
+
+The steering noise is correlated from one step to the next (0.9), so the samples are smooth curves and not jitter. The
+cost of a sample adds up over the horizon:
+
+```math
+S_k = \sum_{t=1}^{H} \left( c_{\text{raceline}} + c_{\text{speed}} + c_{\text{wall}} + c_{\text{opponent}} + c_{\text{smoothness}} \right)
+```
+
+The opponent cost compares both cars at the same time step, so crossing a place the opponent has already left costs
+nothing. Each sample then gets a weight, and the new plan is the weighted average:
+
+```math
+w_k = \frac{\exp\left(-(S_k - S_{\min}) / \lambda\right)}{\sum_{j=1}^{K} \exp\left(-(S_j - S_{\min}) / \lambda\right)}, \qquad u_t = \sum_{k=1}^{K} w_k \, u_t^{k}
+```
+
+**Adaptive temperature.** The temperature $\lambda$ sets how picky the average is. If it is too small, a single sample
+decides the plan; if it is too large, bad samples get a say. No fixed value fits, because costs grow sharply near walls
+and opponents. So every cycle solves for the $\lambda$ that gives an effective sample size of 50:
+
+```math
+\mathrm{ESS}(\lambda) = \frac{1}{\sum_{k=1}^{K} w_k^2} = 50
+```
+
+ESS grows with $\lambda$, so 24 bisection steps on $\log \lambda$ find it. Around the pass shown below, $\lambda$ moved
+between 0.5 and 6 within two seconds. [Decision 4](#4-weight-samples-by-effective-sample-size-and-correlate-steering-noise)
+explains what this replaced.
+
 <p align="center">
-  <img src="figures/mppi_race_moment.png" alt="Map of one planning cycle: a fan of thousands of sampled paths colored by cost, the chosen plan, the car, and an opponent ahead with its predicted path" width="900">
-  <br><em>One planning cycle from the final race, with an opponent 4 m ahead. Each thin line is one of 4,096 sampled drives, 2 s long. Pale ones cost the most, for example because they hit a wall. MPPI averages the best ones into its plan (orange) and drives the first step of it. The map, both cars and the chosen plan come from the race log. The samples were recomputed with the same planner code and settings, because the car did not save them.</em>
+  <img src="figures/mppi_pass_plan.png" alt="Map of one planning cycle: thousands of sampled paths colored by cost, our planned path swinging left around an opponent, and the opponent's predicted path, both marked every 0.2 s up to 2 s" width="900">
+  <br><em>MPPI planning a pass, from a race-day run before the final race. The times count from the start of the plan, and each thin black line joins the two cars at the same moment. Our car (5.1 m/s) starts 1.1 m behind the opponent (4.2 m/s) and plans to be 0.5 m ahead after 2 s. It then completed the pass. Each blue line is one of the 4,096 sampled paths; pale ones cost the most, for example because they hit a wall or the opponent. The map, both cars and our plan come from the log. The samples and the opponent's prediction were recomputed with the same planner code and settings, because the log does not contain them.</em>
 </p>
 
 The node plans at most every 75 ms (`NODE_MIN_PERIOD_S`). The warm start shifts the previous plan by one 0.1 s model
