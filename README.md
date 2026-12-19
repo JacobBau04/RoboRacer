@@ -379,7 +379,7 @@ explains what this replaced.
 
 <p align="center">
   <img src="figures/mppi_corner_plan.png" alt="Map of one planning cycle in an S-bend: the fan of sampled paths bends around the end of a wall, and the chosen plan, marked every 0.2 s, follows the turn close to the raceline" width="620">
-  <br><em>The same view in an S-bend, from the final race, with no opponent near. Our car enters at 2.8 m/s and its plan turns 104° around the end of the wall in 2 s. The steering noise grows with the raceline's curvature, so the samples reach around the corner. The samples were recomputed here too.</em>
+  <br><em>The same view in an S-bend, from another race-day run before the final race, with no opponent near. Our car enters at 2.9 m/s. Its plan turns 90° around the end of the wall in 2 s and stays within 16 cm of the raceline. The steering noise grows with the raceline's curvature, so the samples reach around the corner. The samples were recomputed here too.</em>
 </p>
 
 The node plans at most every 75 ms (`NODE_MIN_PERIOD_S`). The warm start shifts the previous plan by one 0.1 s model
