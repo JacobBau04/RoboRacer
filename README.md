@@ -80,7 +80,8 @@ raised one measured step at a time from 3 to 5.2 m/s.
 11. [Configuration reference](#configuration-reference)
 12. [Data and analysis](#data-and-analysis)
 13. [Repository layout](#repository-layout)
-14. [Team](#team)
+14. [Detailed system architecture](#detailed-system-architecture)
+15. [Team](#team)
 
 ---
 
@@ -215,7 +216,8 @@ flowchart LR
 ```
 
 The neural network runs inside the EKF's prediction step. Both use the steering and speed commands that MPPI last sent
-to the car, so the prediction knows what the car was just told to do.
+to the car, so the prediction knows what the car was just told to do. The nodes, topics and coordinate frames are in the
+[detailed system architecture](#detailed-system-architecture).
 
 | Component | What it does | Where |
 |---|---|---|
@@ -373,6 +375,11 @@ explains what this replaced.
 <p align="center">
   <img src="figures/mppi_pass_plan.png" alt="Map of one planning cycle: thousands of sampled paths colored by cost, our planned path swinging left around an opponent, and the opponent's predicted path, both marked every 0.2 s up to 2 s" width="900">
   <br><em>MPPI planning a pass, from a race-day run before the final race. The times count from the start of the plan, and each thin black line joins the two cars at the same moment. Our car (5.1 m/s) starts 1.1 m behind the opponent (4.2 m/s) and plans to be 0.5 m ahead after 2 s. It then completed the pass. Each blue line is one of the 4,096 sampled paths; pale ones cost the most, for example because they hit a wall or the opponent. The map, both cars and our plan come from the log. The samples and the opponent's prediction were recomputed with the same planner code and settings, because the log does not contain them.</em>
+</p>
+
+<p align="center">
+  <img src="figures/mppi_corner_plan.png" alt="Map of one planning cycle in an S-bend: the fan of sampled paths bends around the inside wall, and the chosen plan, marked every 0.2 s, follows the turn close to the raceline" width="680">
+  <br><em>The same view in an S-bend, from the final race, with no opponent near. Our car enters at 4.1 m/s and its plan turns 125° around the inside wall in 2 s. The steering noise grows with the raceline's curvature, so the samples reach around the corner. The samples were recomputed here too.</em>
 </p>
 
 The node plans at most every 75 ms (`NODE_MIN_PERIOD_S`). The warm start shifts the previous plan by one 0.1 s model
@@ -895,6 +902,42 @@ More documentation:
 - [mppi/PERCEPTION.md](mppi/PERCEPTION.md): opponent detection and prediction
 - [plans/FRENET_REPORT.md](plans/FRENET_REPORT.md), [plans/SIM_TO_REAL_NOTES.md](plans/SIM_TO_REAL_NOTES.md),
   [plans/MIN_TIME_RACELINE_PLAN.md](plans/MIN_TIME_RACELINE_PLAN.md)
+
+---
+
+## Detailed system architecture
+
+The nodes that drive the car, the topics between them, and the coordinate frame of each message. Helper nodes, such as
+the recorder and the display tools, are left out.
+
+<p align="center">
+  <img src="figures/system_architecture_detailed.png" alt="Detailed node diagram: the VESC and LiDAR drivers feed state estimation (sensor prep, EKF with residual network, particle filter, state assembler), opponent detection and prediction, then the MPPI planner, the command mux and the motor and servo commands. Arrows are colored by coordinate frame" width="1000">
+</p>
+
+### Coordinate frames
+
+| Frame | Where it is | What is given in it |
+|---|---|---|
+| `map` | Fixed to the track. It belongs to the SLAM map, which has 5 cm cells and its lower-left corner at (−15.90, −2.79) m | Raceline, walls, opponents, the car's pose in `/state_estimate`, MPPI's rollouts |
+| `odom` | Fixed where the odometry started. Smooth, but it drifts away from `map` | `/odom` and `/ekf1c/odometry`. Each drifts in its own way, so their poses can't be mixed |
+| `base_link` | Center of the rear axle, x forward, y left | Speed, yaw rate, steering angle, drive commands |
+| `laser` | The LiDAR, 0.27 m ahead of `base_link` and 0.11 m above it, facing the same way | `/scan`. The particle filter's pose is the pose of this frame |
+| Raceline (s, d) | s is the distance along the raceline, d the offset to its left. Not a ROS frame | MPPI's tracking cost, the opponents' predicted motion |
+
+<p align="center">
+  <img src="figures/coordinate_frames.png" alt="The map, odom, base_link, laser and raceline frames drawn on the real track and on the car, and the node that publishes each transform" width="900">
+  <br><em>The frames at one moment of a race-day run. The odom frame shown is the wheel odometry's: in 4 s and 12.7 m of driving it moved 3.1 m and turned 36° on the map.</em>
+</p>
+
+**From a LiDAR scan to the pose MPPI uses.** The particle filter gives the LiDAR's pose at the time of the scan, $t_s$.
+The state assembler shifts it to the rear axle and adds the motion the EKF measured since the scan:
+
+```math
+T_{\text{map}}^{\text{base}}(t) = \underbrace{T_{\text{map}}^{\text{laser}}(t_s)}_{\text{particle filter}} \cdot T_{\text{laser}}^{\text{base}} \cdot \underbrace{T_{\text{odom}}^{\text{base}}(t_s)^{-1} \cdot T_{\text{odom}}^{\text{base}}(t)}_{\text{EKF motion since the scan}}
+```
+
+Only the motion since the last scan comes from `odom`, so its long-term drift cancels out. The driving nodes do not read
+the TF tree. They use the poses in the messages and the fixed 0.27 m offset, and TF is there for display.
 
 ---
 
