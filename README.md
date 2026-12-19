@@ -53,7 +53,7 @@ added:
   keeps a bubble around each prediction.
 - **Racelines built from measured limits.** A minimum-curvature [raceline optimizer](#raceline-optimizer) fast
   enough to regenerate a line between runs, which mattered once braking, not the path, was found to limit lap time
-  ([decision 6](#6-raise-top-speed-one-measured-step-at-a-time)).
+  ([decision 6](#6-get-every-subsystem-right-before-adding-speed)).
 - **A tuned car.** Grip, acceleration, braking, top speed, steering and delay all measured; VESC tuned from those
   measurements; bigger tires with about 10 % more braking grip ([hardware](#changes-to-the-car)).
 - **Vehicle model fitted to the car.** Single-track tire stiffnesses and yaw inertia fitted to 10 race-track runs,
@@ -118,7 +118,7 @@ the timing rows are certain to come from the GPU. Details: [mppi/GPU_README.md](
   <br><em>The final-race track with the corner names used below, and the best lap at each step. After the planner moved from the CPU to the GPU, laps were about 1 s faster with the same raceline and top speed: 23.8 s on average (5 laps) against 24.8 s (11 laps). Traffic and a few settings also differed between those runs.</em>
 </p>
 
-The 5.0 m/s runs used raceline `race3_final_s36_m40_mu32_v50_b20.csv` and the single-track model. Each speed step was measured before the next ([decision 6](#6-raise-top-speed-one-measured-step-at-a-time)).
+The 5.0 m/s runs used raceline `race3_final_s36_m40_mu32_v50_b20.csv` and the single-track model. Each speed step was measured before the next ([decision 6](#6-get-every-subsystem-right-before-adding-speed)).
 
 ### Checkpoint 2: MPC and obstacle avoidance
 
@@ -554,16 +554,30 @@ measured result. Decisions 1–9 are from the final race; decision 10 is from ch
   limit is a driver clip plus a servo pulse range fixed in the VESC firmware (so it can't be raised in VESC Tool) and
   that the right side is the short one.
 
-### 6. Raise top speed one measured step at a time
+### 6. Get every subsystem right before adding speed
 
-- **Problem:** at 3.5 m/s the car crashed twice. Four changes had gone in together, so the cause could not be pinned
-  down.
-- **Decision:** one change per run, each measured before the next.
-- **Evidence and result:** at 4.5 m/s the car arrived at the hairpin 1.0–1.15 m/s too fast. It really braked at about
-  −1.5 m/s² while the raceline assumed −2.7 to −3.0. A minimum-time raceline would not have helped (the limit was
-  braking, not the path), so the same path was regenerated with braking 3.0 → 2.0 m/s²: 20.36 s (predicted 20.53 s).
-  From 5.0 to 5.2 m/s, clean laps averaged 20.05 s (best 19.84 s) against 20.40 s. About 0.14 s of that came from the
-  speed itself, against 0.12 s predicted.
+- **Problem:** our first attempts to go faster each failed in a different way. At 3.5 m/s the car crashed twice, and at
+  3.75 m/s it weaved down the long straight. Going faster exposed errors that slower laps had hidden.
+- **Decision:** stop chasing speed. Measure, tune and fix each subsystem first, and change one thing per run. The crashes
+  at 3.5 m/s came after four changes at once, so their cause could not be pinned down.
+
+Some of these fixes were in place before the first fast runs; the others came out of them:
+
+| Subsystem | What was wrong | What we did |
+|---|---|---|
+| State estimation | The particle filter's pose was about 60 ms old when the planner got it | Added an EKF on wheel speed and gyro, and predicted the pose to the current time |
+| Planner timing | One plan took 63–65 ms on the CPU, and commands could be 473 ms late | Moved MPPI to the GPU: 32 ms per plan, 97 ms at worst ([decision 1](#1-run-mppis-rollouts-on-the-gpu)) |
+| Planner sampling | The car drove straight on at a hairpin and weaved on the straight | Better sample weighting, smoother steering noise, less of it on straights (decisions [3](#3-damp-the-weave-with-curvature-scaled-sampling-noise-not-a-more-accurate-delay-model) and [4](#4-weight-samples-by-effective-sample-size-and-correlate-steering-noise)) |
+| Steering delay | The planner allowed for 0.14 s of delay; steering lag plus computing time came to 0.17 s | Measured the lag on the car and corrected the setting ([decision 3](#3-damp-the-weave-with-curvature-scaled-sampling-noise-not-a-more-accurate-delay-model)) |
+| Speed commands | The car braked at only 42 % of what the planner asked | Based each command on the previous one: 89 % ([decision 2](#2-anchor-speed-commands-to-the-previous-command-not-the-measurement)) |
+| Speed and steering calibration | Wheel speed read 5.9 % high, and the wheels turned 25 % further than commanded | Tape-measure and steering tests, with the speed test repeated after the tire change ([decision 5](#5-measure-the-car-before-trusting-its-configuration)) |
+| Motor controller | Its speed ramp capped acceleration and braking, and two settings had not been saved | Raised the ramp to just under the tires' grip, and checked all 169 settings with a script ([decision 5](#5-measure-the-car-before-trusting-its-configuration)) |
+| Raceline | It assumed 2.7–3.0 m/s² of braking, but the car managed about 1.5, so it reached the hairpin 1.0–1.15 m/s too fast | Regenerated the line with 2.0 m/s² of braking ([raceline optimizer](#raceline-optimizer)) |
+
+- **Result:** raising the speed then went much more smoothly. On race day, before the race, top speed went from 3.75 to
+  5.2 m/s. The car drove more than 40 full autonomous laps at 5.0 m/s, and its best lap was 19.84 s. It was not
+  flawless: [decision 7](#7-re-set-the-pose-before-re-engaging-and-gate-pose-updates-against-the-gyro) covers a wall hit
+  at 5 m/s.
 
 ### 7. Re-set the pose before re-engaging, and gate pose updates against the gyro
 
