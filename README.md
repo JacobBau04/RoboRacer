@@ -369,12 +369,12 @@ and opponents. So every cycle solves for the $\lambda$ that gives an effective s
 ```
 
 ESS grows with $\lambda$, so 24 bisection steps on $\log \lambda$ find it. Around the pass shown below, $\lambda$ moved
-between 0.5 and 6 within two seconds. [Decision 4](#4-weight-samples-by-effective-sample-size-and-correlate-steering-noise)
+between 1.3 and 2.8 within two seconds. [Decision 4](#4-weight-samples-by-effective-sample-size-and-correlate-steering-noise)
 explains what this replaced.
 
 <p align="center">
-  <img src="figures/mppi_pass_plan.png" alt="Map of one planning cycle: thousands of sampled paths colored by cost, our planned path swinging left around an opponent, and the opponent's predicted path, both marked every 0.2 s up to 2 s" width="900">
-  <br><em>MPPI planning a pass, from a race-day run before the final race. The times count from the start of the plan, and each thin black line joins the two cars at the same moment. Our car (5.1 m/s) starts 1.1 m behind the opponent (4.2 m/s) and plans to be 0.5 m ahead after 2 s. It then completed the pass. Each blue line is one of the 4,096 sampled paths; pale ones cost the most, for example because they hit a wall or the opponent. The map, both cars and our plan come from the log. The samples and the opponent's prediction were recomputed with the same planner code and settings, because the log does not contain them.</em>
+  <img src="figures/mppi_pass_plan.png" alt="Map of one planning cycle in the hairpin: thousands of sampled paths colored by cost, our planned path on the inside of an opponent, the opponent's predicted path, both marked every 0.2 s up to 2 s" width="600">
+  <br><em>MPPI planning a pass on the inside of the hairpin, from a race-day run before the final race. The times count from the start of the plan, and each thin black line joins our car and the opponent at the same moment. Our car (2.7 m/s) starts 1.9 m behind the opponent (2.1 m/s) and plans to be 1.0 m ahead after 2 s. It drew level 0.7 s later and was 1 m ahead after 1.5 s. A third car further ahead, which the planner also avoided, is not drawn. Each blue line is one of the 4,096 sampled paths; pale ones cost the most, for example because they hit a wall or a car. The map, the cars and our plan come from the log. The samples and the opponent's predicted path were recomputed with the same planner code and settings, because the log does not contain them.</em>
 </p>
 
 <p align="center">
